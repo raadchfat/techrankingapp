@@ -14,8 +14,9 @@ const API_BASE = 'https://api.servicetitan.io';
 
 // Module-scope token cache. Netlify keeps warm containers alive between
 // invocations, so this avoids re-authenticating on every poll.
-let cachedToken = null;
-let cachedExpiry = 0;
+// One cache per credential set: the board's own app (reports) and, optionally,
+// the ST-auditor app (ST_SETTINGS_*) used for the technician list.
+const tokenCache = {};
 
 function env(name) {
   const v = process.env[name];
@@ -23,15 +24,29 @@ function env(name) {
   return v;
 }
 
-async function getToken() {
+// Technician/business-unit reads use ST_SETTINGS_* when set, else the board's own app.
+function creds(kind) {
+  if (kind === 'settings' && process.env.ST_SETTINGS_CLIENT_ID) {
+    return {
+      id: env('ST_SETTINGS_CLIENT_ID'),
+      secret: env('ST_SETTINGS_CLIENT_SECRET'),
+      appKey: env('ST_SETTINGS_APP_KEY'),
+    };
+  }
+  return { id: env('ST_CLIENT_ID'), secret: env('ST_CLIENT_SECRET'), appKey: env('ST_APP_KEY') };
+}
+
+async function getToken(kind = 'report') {
+  const c = creds(kind);
+  const cache = tokenCache[c.id] || (tokenCache[c.id] = { token: null, expiry: 0 });
   const now = Date.now();
   // Refresh 60s before actual expiry to avoid edge-of-life failures.
-  if (cachedToken && now < cachedExpiry - 60000) return cachedToken;
+  if (cache.token && now < cache.expiry - 60000) return cache.token;
 
   const body = new URLSearchParams({
     grant_type: 'client_credentials',
-    client_id: env('ST_CLIENT_ID'),
-    client_secret: env('ST_CLIENT_SECRET'),
+    client_id: c.id,
+    client_secret: c.secret,
   });
 
   const res = await fetch(AUTH_URL, {
@@ -46,15 +61,15 @@ async function getToken() {
   }
 
   const json = await res.json();
-  cachedToken = json.access_token;
-  cachedExpiry = now + (json.expires_in || 900) * 1000;
-  return cachedToken;
+  cache.token = json.access_token;
+  cache.expiry = now + (json.expires_in || 900) * 1000;
+  return cache.token;
 }
 
-function headers(token) {
+function headers(token, kind = 'report') {
   return {
     Authorization: `Bearer ${token}`,
-    'ST-App-Key': env('ST_APP_KEY'),
+    'ST-App-Key': creds(kind).appKey,
     'Content-Type': 'application/json',
   };
 }
@@ -123,11 +138,11 @@ function toObjects(json) {
 
 /** Every row of a Settings API list (active and inactive). */
 async function settingsAll(resource, label) {
-  const token = await getToken();
+  const token = await getToken('settings');
   const out = [];
   for (let page = 1; page <= 20; page++) {
     const url = `${API_BASE}/settings/v2/tenant/${env('ST_TENANT_ID')}/${resource}?active=Any&pageSize=200&page=${page}`;
-    const res = await fetch(url, { headers: headers(token) });
+    const res = await fetch(url, { headers: headers(token, 'settings') });
     if (!res.ok) {
       const text = await res.text();
       throw new Error(`${label} failed (${res.status}): ${text.slice(0, 300)}`);

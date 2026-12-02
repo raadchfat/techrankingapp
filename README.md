@@ -17,6 +17,9 @@ In Netlify → Site settings → Environment variables, add these four.
 | `ST_CLIENT_SECRET` | same screen (shown once — regenerate if lost) |
 | `ST_APP_KEY` | from developer.servicetitan.io → My Apps |
 | `ST_TENANT_ID` | `4652044181` |
+| `ST_SETTINGS_CLIENT_ID` | optional: the ST-auditor app's client ID, used only to read technicians and business units |
+| `ST_SETTINGS_CLIENT_SECRET` | optional: the ST-auditor app's client secret |
+| `ST_SETTINGS_APP_KEY` | optional: the ST-auditor app's app key |
 
 ### 2. Verify the connection
 
