@@ -171,7 +171,11 @@ function stSummary(snap) {
   return {
     syncedAt: snap.at ? new Date(snap.at).toISOString() : null,
     source: snap.source,
-    error: snap.error || null
+    error: snap.error || null,
+    /* which ServiceTitan app reads the technician list: names only, never keys */
+    credentials: process.env.ST_SETTINGS_CLIENT_ID ? "st-auditor app (ST_SETTINGS_*)" : "board app (ST_*)",
+    settingsVarsPresent: ["ST_SETTINGS_CLIENT_ID", "ST_SETTINGS_CLIENT_SECRET", "ST_SETTINGS_APP_KEY"]
+      .filter((k) => !!process.env[k])
   };
 }
 
