@@ -121,4 +121,28 @@ function toObjects(json) {
   });
 }
 
-module.exports = { getToken, getReportMeta, getReportData, env };
+/**
+ * Every technician in ServiceTitan, active and inactive, as
+ * [{ id, name, active }]. Needs the Settings API "Technicians" read scope
+ * on this app (developer.servicetitan.io → My Apps → this app → Scopes).
+ */
+async function getTechnicians() {
+  const token = await getToken();
+  const out = [];
+  for (let page = 1; page <= 20; page++) {
+    const url = `${API_BASE}/settings/v2/tenant/${env('ST_TENANT_ID')}/technicians?active=Any&pageSize=200&page=${page}`;
+    const res = await fetch(url, { headers: headers(token) });
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Technicians failed (${res.status}): ${text.slice(0, 300)}`);
+    }
+    const json = await res.json();
+    for (const t of json.data || []) {
+      out.push({ id: t.id, name: String(t.name || '').trim(), active: !!t.active });
+    }
+    if (!json.hasMore) break;
+  }
+  return out;
+}
+
+module.exports = { getToken, getReportMeta, getReportData, getTechnicians, env };

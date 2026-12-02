@@ -45,7 +45,8 @@ Everything you'd normally need a developer for lives in
 `config/board-config.json`:
 
 - **Add a tech** — add them to `forceShow` (and `photos` if you have a headshot)
-- **Remove a tech** — add their exact name to `exclude`
+- **Remove a tech** — set them inactive in ServiceTitan; they come off the boards on their own
+  (or tick **Hide** on `/admin.html` to hide someone who is still active)
 - **Move a tech between boards** — add `"Name": "install"` to `assign`
 - **Change targets** — edit `targets.<board>.monthlyRevenue`
 - **Turn off prorated goals** — set `prorateTargets` to `false`
@@ -53,6 +54,19 @@ Everything you'd normally need a developer for lives in
 Commit the change. Netlify redeploys in about 30 seconds.
 
 Names must match ServiceTitan exactly, including middle names.
+
+## ServiceTitan active status
+
+`/api/config` checks ServiceTitan's technician list (Settings API, cached 15 minutes).
+Anyone inactive there comes off the live boards automatically and returns if reactivated.
+Past months on the Winners slide still show them. The admin page shows each tech's status and
+lists active ServiceTitan techs who aren't set up on the board yet.
+
+If ServiceTitan can't be reached, the last good list is used; with no list at all nobody is
+hidden for status. Names are matched exactly (spaces and case ignored).
+
+Photos: ServiceTitan's API has no technician photo, so photos still come from the admin page
+(click the avatar) or `photos/`.
 
 ## Date ranges
 
@@ -78,5 +92,5 @@ pulls at most 3 months, so a fresh deploy can take a minute or two to fill in.
 - Tokens last 15 minutes and are cached in memory between invocations.
 - ServiceTitan rate limit is 5 calls of the same report per minute per tenant.
   A 15-minute board refresh is nowhere near that.
-- The app has **read-only** scope, restricted to the `technician` report category.
-  It cannot modify anything in ServiceTitan.
+- The app has **read-only** scope: the `technician` report category plus Settings →
+  Technicians (read) for active status. It cannot modify anything in ServiceTitan.

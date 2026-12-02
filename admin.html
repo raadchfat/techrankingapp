@@ -88,6 +88,17 @@
 
   .add-row{display:flex;gap:10px;margin-top:4px}
 
+  /* ---------- ServiceTitan sync ---------- */
+  .st-panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:22px;font-size:13px;color:var(--muted)}
+  .st-panel strong{color:var(--ink)}
+  .st-panel.warn{border-color:var(--amber)}
+  .st-panel .st-new{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}
+  .st-badge{display:inline-block;margin-top:4px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px}
+  .st-badge.on{background:#E5F4EC;color:var(--green)}
+  .st-badge.off{background:#FBEDEC;color:var(--red)}
+  .st-badge.none{background:#F6EEDF;color:var(--amber)}
+  .tech.st-off{opacity:.55}
+
   /* ---------- Login ---------- */
   [hidden]{display:none !important}   /* must outrank .gate's display:flex */
   .gate{
@@ -148,6 +159,8 @@
     Leave it off and their ServiceTitan business unit decides.
     <strong>Always show</strong> gives them a card at the start of the month before any jobs post.
     <strong>Hide</strong> removes them from every board without deleting their settings.
+    Anyone <strong>inactive in ServiceTitan</strong> comes off the boards on their own (checked every 15 minutes)
+    and comes back if they're reactivated there.
   </p>
 </main>
 
@@ -168,6 +181,7 @@ let techs = [];
 let dirty = false;
 let pw = sessionStorage.getItem("odAdminPw") || "";
 let photoTarget = null;
+let stInfo = null;   // ServiceTitan sync status from /api/config
 
 /* ---------------- API ---------------- */
 async function api(payload){
@@ -199,6 +213,7 @@ function initials(n){ return String(n).trim().split(/\s+/).map(w=>w[0]||"").join
 function render(){
   const wrap = $("boards");
   wrap.innerHTML = "";
+  wrap.appendChild(stPanel());
 
   BOARDS.forEach(b => {
     const group = document.createElement("section");
@@ -239,7 +254,7 @@ function render(){
 
 function techRow(t){
   const row = document.createElement("div");
-  row.className = "tech" + (t.hidden ? " hidden-row" : "");
+  row.className = "tech" + (t.hidden ? " hidden-row" : "") + (t.stActive === false ? " st-off" : "");
 
   /* photo */
   const av = document.createElement("div");
@@ -256,8 +271,11 @@ function techRow(t){
   row.appendChild(av);
 
   /* name */
-  row.appendChild(field("Name in ServiceTitan", "name", t, "text",
-    "Must match ServiceTitan exactly"));
+  const nameField = field("Name in ServiceTitan", "name", t, "text",
+    "Must match ServiceTitan exactly");
+  const badge = stBadge(t);
+  if(badge) nameField.appendChild(badge);
+  row.appendChild(nameField);
   /* role */
   row.appendChild(field("Title on the card", "role", t, "text", "e.g. Service Tech"));
 
@@ -366,10 +384,55 @@ function squareJpeg(file, size){
   });
 }
 
+/* ---------------- ServiceTitan ---------------- */
+function stBadge(t){
+  if(!t.name || !stInfo || !stInfo.syncedAt || t.stActive === undefined) return null;
+  const b = document.createElement("span");
+  if(t.stActive === true){ b.className = "st-badge on"; b.textContent = "Active in ServiceTitan"; }
+  else if(t.stActive === false){ b.className = "st-badge off"; b.textContent = "Inactive in ServiceTitan — off the boards"; }
+  else { b.className = "st-badge none"; b.textContent = "Not found in ServiceTitan — check spelling"; }
+  return b;
+}
+function stPanel(){
+  const p = document.createElement("div");
+  p.className = "st-panel";
+  if(!stInfo){ p.hidden = true; return p; }
+  const when = stInfo.syncedAt
+    ? new Date(stInfo.syncedAt).toLocaleString("en-US",{month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"})
+    : null;
+  if(stInfo.error){
+    p.classList.add("warn");
+    p.innerHTML = "<strong>ServiceTitan check failed.</strong> " +
+      (when ? "Using the list from " + esc(when) + ". " : "Nobody is being hidden for ServiceTitan status until this works. ") +
+      '<br><span style="color:var(--faint)">' + esc(stInfo.error) + "</span>";
+    return p;
+  }
+  p.innerHTML = "<strong>Synced with ServiceTitan</strong> " + esc(when || "");
+  const missing = (stInfo.activeNotOnRoster || []).filter(n => !techs.some(t => t.name.trim().toLowerCase() === n.toLowerCase()));
+  if(missing.length){
+    const box = document.createElement("div");
+    box.className = "st-new";
+    box.innerHTML = "<span>Active in ServiceTitan but not set up here:</span>";
+    missing.forEach(n => {
+      const b = document.createElement("button");
+      b.className = "btn-ghost";
+      b.textContent = "Add " + n;
+      b.onclick = () => {
+        techs.push({ name:n, board:"service", role:"", photo:"", pin:false, always:true, hidden:false, stActive:true });
+        setDirty(true); render();
+      };
+      box.appendChild(b);
+    });
+    p.appendChild(box);
+  }
+  return p;
+}
+
 /* ---------------- Load / save ---------------- */
 async function load(){
   const res = await api({ action:"login" });
   techs = res.techs || [];
+  stInfo = res.servicetitan || null;
   sessionStorage.setItem("odAdminPw", pw);
   $("gate").hidden = true;  $("gate").style.display = "none";
   $("app").hidden = false;  $("app").style.display = "block";
@@ -390,6 +453,7 @@ $("saveBtn").onclick = async () => {
   try{
     const res = await api({ action:"save", techs: named });
     techs = res.techs || named;
+    if(res.servicetitan) stInfo = res.servicetitan;
     setDirty(false);
     setStatus("Saved. The TVs will pick this up within 15 minutes.", "saved");
     render();

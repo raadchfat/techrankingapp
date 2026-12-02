@@ -211,6 +211,9 @@
 const EXCLUDE = [
   "Rod Chfat Field", "Jacksonator-Field Only", "Cody Hobbs"
 ];
+/* Inactive in ServiceTitan (filled from /api/config). Off the live boards,
+   but still shown as a past month's winner on the Winners slide. */
+const INACTIVE = [];
 /* Force a tech onto a specific board regardless of their home
    Business Unit in ServiceTitan, e.g. "Tech Name": "sales" */
 /* Always show these techs even with zero activity in the report */
@@ -537,11 +540,11 @@ function avatarHTML(name){
     ? '<img class="avatar" src="' + esc(PHOTOS[name]) + '" alt="" decoding="async" data-ini="' + esc(initials(name)) + '" onerror="avatarFallback(this)">'
     : '<div class="avatar">' + esc(initials(name)) + '</div>';
 }
-function winnerOf(divisions, col){
+function winnerOf(divisions, col, current){
   const M = METRICS[col.div];
   const pool = col.div === "servicesales" ? "service" : col.div;
   const top = Object.entries(assignedDivisions(divisions)[pool])
-    .filter(([name]) => !EXCLUDE.includes(name))
+    .filter(([name]) => !EXCLUDE.includes(name) && !(current && INACTIVE.includes(name)))
     .map(([name,d]) => ({name, ...d}))
     .sort((a,b) => M.rank(b) - M.rank(a))[0];
   return top && top[col.key] > 0 ? top : null;
@@ -561,7 +564,7 @@ function renderWinners(){
     html += '<div class="wm"><div class="mn">' + esc(m.label) + '</div>' +
       (m.current ? '<div class="tag live">Leading</div>' : '<div class="tag">Winner</div>') + '</div>';
     for(const c of WINNER_COLUMNS){
-      const w = m.divisions ? winnerOf(m.divisions, c) : null;
+      const w = m.divisions ? winnerOf(m.divisions, c, m.current) : null;
       html += w
         ? '<div class="card wc c-' + c.title.toLowerCase() + (m.current ? " cur" : "") + '">' + avatarHTML(w.name) +
             '<div><div class="wn">' + esc(w.name) + '</div><div class="wv">' + kFmt(w[c.key]) + '</div></div></div>'
@@ -589,7 +592,7 @@ function render(){
   if(isWinners){ renderWinners(); return; }
   const pool = div === "servicesales" ? "service" : div;
   const techs = Object.entries(assignedDivisions()[pool])
-    .filter(([name]) => !EXCLUDE.includes(name))
+    .filter(([name]) => !EXCLUDE.includes(name) && !INACTIVE.includes(name))
     .map(([name,d]) => ({name, ...d}))
     .sort((a,b) => M.rank(b) - M.rank(a));
   const feat = $("featured"), grid = $("grid");
@@ -831,6 +834,7 @@ function applyRoster(list){
   if(!Array.isArray(list) || !list.length) return false;
 
   EXCLUDE.length = 0;
+  INACTIVE.length = 0;
   FORCE_SHOW.length = 0;
   for(const k in ASSIGN)     delete ASSIGN[k];
   for(const k in HOME_BOARD) delete HOME_BOARD[k];
@@ -841,10 +845,14 @@ function applyRoster(list){
     const name = String(t && t.name || "").trim();
     if(!name) continue;
     const board = String(t.board || "service").toLowerCase();
-    if(t.hidden){ EXCLUDE.push(name); continue; }
+    /* manualHidden = the admin "Hide" box; older roster payloads only have hidden */
+    const manual = t.manualHidden !== undefined ? t.manualHidden : t.hidden;
+    if(manual){ EXCLUDE.push(name); continue; }
+    const inactive = t.stActive === false;
+    if(inactive) INACTIVE.push(name);
     HOME_BOARD[name] = board;
     if(t.pin)    ASSIGN[name] = board;
-    if(t.always) FORCE_SHOW.push(name);
+    if(t.always && !inactive) FORCE_SHOW.push(name);
     if(t.role)   ROLES[name]  = t.role;
     if(t.photo)  PHOTOS[name] = t.photo;
   }

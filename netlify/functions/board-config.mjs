@@ -5,7 +5,7 @@
  * Written as a Netlify v2 function — Blobs is only auto-configured for
  * this format, not for the classic exports.handler style.
  *
- *   GET  /api/config               -> { ok:true, techs:[...] }
+ *   GET  /api/config               -> { ok:true, techs:[...] }  (each tech carries stActive from ServiceTitan)
  *   GET  /api/config?photo=<slug>  -> the stored image for that tech
  *   POST /api/config               -> save roster / upload a photo (password required)
  *
@@ -14,6 +14,7 @@
  */
 
 import { getStore } from "@netlify/blobs";
+import st from "./_st.js";
 
 export const config = { path: "/api/config" };
 
@@ -56,6 +57,69 @@ const json = (body, status = 200) =>
 const slug = (name) =>
   String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
+/* ---------- ServiceTitan active status ----------
+   A tech who is inactive in ServiceTitan comes off the live boards on their own.
+   The manual "Hide" box is kept separate: reactivating someone in ServiceTitan
+   brings them back without touching the admin page, and a manual hide survives. */
+const ST_KEY = "st-technicians";
+const ST_TTL_MS = 15 * 60 * 1000;
+const norm = (n) => String(n || "").trim().replace(/\s+/g, " ").toLowerCase();
+
+async function stTechnicians(store, force = false) {
+  let cached = null;
+  try { cached = await store.get(ST_KEY, { type: "json" }); } catch { /* none yet */ }
+  if (!force && cached && Date.now() - cached.at < ST_TTL_MS) return { ...cached, source: "cache" };
+  try {
+    const snap = { at: Date.now(), techs: await st.getTechnicians() };
+    await store.setJSON(ST_KEY, snap);
+    return { ...snap, source: "live" };
+  } catch (err) {
+    const error = String(err?.message || err);
+    /* ServiceTitan down or scope missing: keep the last good list, never hide everyone */
+    if (cached) return { ...cached, source: "stale", error };
+    return { at: 0, techs: null, source: "none", error };
+  }
+}
+
+/* stActive: true / false from ServiceTitan, null when the name isn't found there */
+function withSt(roster, snap) {
+  const byName = new Map();
+  for (const s of snap.techs || []) {
+    const k = norm(s.name);
+    const prev = byName.get(k);
+    if (!prev || s.active) byName.set(k, s);   // same name twice: the active record wins
+  }
+  return roster.map((t) => {
+    const s = snap.techs ? byName.get(norm(t.name)) : null;
+    const stActive = s ? s.active : null;
+    return {
+      ...t,
+      manualHidden: !!t.hidden,
+      stActive,
+      /* older TV pages only know "hidden", so fold ServiceTitan's status in here too */
+      hidden: !!t.hidden || stActive === false
+    };
+  });
+}
+
+function stSummary(roster, snap) {
+  const onRoster = new Set(roster.map((t) => norm(t.name)));
+  return {
+    syncedAt: snap.at ? new Date(snap.at).toISOString() : null,
+    source: snap.source,
+    error: snap.error || null,
+    activeNotOnRoster: (snap.techs || [])
+      .filter((s) => s.active && !onRoster.has(norm(s.name)))
+      .map((s) => s.name)
+      .sort()
+  };
+}
+
+/* admin page gets the roster as saved, plus ServiceTitan's status beside it */
+function forAdmin(roster, snap) {
+  return withSt(roster, snap).map((t) => ({ ...t, hidden: t.manualHidden }));
+}
+
 export default async (req) => {
   try {
     const url = new URL(req.url);
@@ -78,8 +142,9 @@ export default async (req) => {
 
     /* ---------- read the roster ---------- */
     if (req.method === "GET") {
-      const saved = await configStore.get(ROSTER_KEY, { type: "json" });
-      return json({ ok: true, techs: saved || DEFAULT_ROSTER });
+      const saved = (await configStore.get(ROSTER_KEY, { type: "json" })) || DEFAULT_ROSTER;
+      const snap = await stTechnicians(configStore);
+      return json({ ok: true, techs: withSt(saved, snap), servicetitan: stSummary(saved, snap) });
     }
 
     /* ---------- write ---------- */
@@ -92,8 +157,9 @@ export default async (req) => {
       if (body.password !== expected) return json({ ok: false, error: "Wrong password" }, 401);
 
       if (body.action === "login") {
-        const saved = await configStore.get(ROSTER_KEY, { type: "json" });
-        return json({ ok: true, techs: saved || DEFAULT_ROSTER });
+        const saved = (await configStore.get(ROSTER_KEY, { type: "json" })) || DEFAULT_ROSTER;
+        const snap = await stTechnicians(configStore, true);   // opening the admin page re-checks ServiceTitan
+        return json({ ok: true, techs: forAdmin(saved, snap), servicetitan: stSummary(saved, snap) });
       }
 
       if (body.action === "save") {
@@ -109,7 +175,8 @@ export default async (req) => {
             hidden: !!t.hidden
           }));
         await configStore.setJSON(ROSTER_KEY, techs);
-        return json({ ok: true, techs });
+        const snap = await stTechnicians(configStore);
+        return json({ ok: true, techs: forAdmin(techs, snap), servicetitan: stSummary(techs, snap) });
       }
 
       if (body.action === "photo") {
