@@ -1,7 +1,14 @@
 {
   "_comment": "Everything you'd otherwise ask Claude to edit lives here. Change it, commit, Netlify redeploys in ~30 seconds.",
   "timezone": "America/Chicago",
-  "workDays": [1, 2, 3, 4, 5, 6],
+  "workDays": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
   "prorateTargets": true,
   "report": {
     "category": "technician",
@@ -9,22 +16,37 @@
     "parameterOverrides": {}
   },
   "boards": {
-    "order": ["service", "install"],
+    "order": [
+      "service",
+      "install"
+    ],
     "titles": {
       "service": "Service",
       "install": "Install",
       "sales": "Sales"
     },
     "unitMatch": {
-      "service": ["Service"],
-      "install": ["Install"],
-      "sales": ["Sales"]
+      "service": [
+        "Service"
+      ],
+      "install": [
+        "Install"
+      ],
+      "sales": [
+        "Sales"
+      ]
     }
   },
   "targets": {
-    "service": { "perTechMonthlyRevenue": 45000 },
-    "install": { "perTechMonthlyRevenue": 150000 },
-    "sales": { "perTechMonthlyRevenue": 150000 }
+    "service": {
+      "perTechMonthlyRevenue": 45000
+    },
+    "install": {
+      "perTechMonthlyRevenue": 150000
+    },
+    "sales": {
+      "perTechMonthlyRevenue": 150000
+    }
   },
   "winners": {
     "_comment": "Monthly Winners slide: first month shown, and how many months to keep on screen.",
@@ -36,7 +58,10 @@
     "install": "pctToGoal",
     "sales": "pctToGoal"
   },
-  "exclude": ["Cody Hobbs", "Rod Chfat Field"],
+  "exclude": [
+    "Cody Hobbs",
+    "Rod Chfat Field"
+  ],
   "assign": {},
   "forceShow": {
     "Brandon Tibbott": "service",
@@ -65,23 +90,27 @@
     "Dylan Maet": "Technician"
   },
   "photos": {
-    "Brandon": "photos/brandon.jpg",
-    "Steve": "photos/steve.jpg",
-    "Dalton": "photos/dalton.jpg",
-    "Jamison": "photos/jamison.jpg",
-    "William": "photos/william.jpg",
-    "Dylan": "photos/dylan.jpg",
-    "Ryan": "photos/ryan.jpg",
-    "Ryan Kenyon": "photos/ryan.jpg",
-    "Diego": "photos/diego.jpg",
-    "Diego Ramos": "photos/diego.jpg",
-    "Colton": "photos/colton.jpg",
-    "Manny": "photos/manny.jpg",
-    "Jackson": "photos/jackson.jpg",
-    "David": "photos/david.jpg",
-    "Danik": "photos/danik.jpg",
-    "Andrei": "photos/andrei.jpg",
-    "Nicholas": "photos/nicholas.jpg",
-    "Zachary": "photos/zachary.jpg"
+    "Brandon Tibbott": "photos/brandon.jpg",
+    "Steve Springer": "photos/steve.jpg",
+    "Dalton Jones": "photos/dalton.jpg",
+    "Jamison Gruber": "photos/jamison.jpg",
+    "William Smith": "photos/william.jpg",
+    "Nicholas Rivera": "photos/nicholas.jpg",
+    "Manny Martinez": "photos/manny.jpg",
+    "Colton Bennett": "photos/colton.jpg",
+    "Danik Pidchenko": "photos/danik.jpg",
+    "Andrei Grachev": "photos/andrei.jpg",
+    "Jackson Field": "photos/jackson.jpg",
+    "Dylan Maet": "photos/dylan.jpg",
+    "David Solokhin": "photos/david.jpg",
+    "Zachary Holman": "photos/Zach.jpg",
+    "Ryan Kenyon": "photos/Ryan.jpg",
+    "Diego Ramos": "photos/diego.jpg"
+  },
+  "positionTitles": {
+    "Service": "Service Tech",
+    "Installer": "Install Tech",
+    "Helper": "Helper",
+    "Maintenance": "Maintenance Tech"
   }
 }

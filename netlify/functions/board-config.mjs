@@ -1,26 +1,38 @@
 /**
  * netlify/functions/board-config.mjs
  *
- * Stores the TV board roster (and tech photos) in Netlify Blobs.
- * Written as a Netlify v2 function — Blobs is only auto-configured for
- * this format, not for the classic exports.handler style.
+ * The TV board roster. ServiceTitan is the source of truth:
+ *   - who is on the board  = every technician in ServiceTitan
+ *   - active / inactive    = ServiceTitan's Active flag (inactive = off the live boards,
+ *                            still shown as a past month's winner)
+ *   - which board          = the tech's business unit, matched by board-config.json → boards.unitMatch
+ *   - title on the card    = the tech's Position in ServiceTitan
+ *   - "manager" in the Position = not on the board
  *
- *   GET  /api/config               -> { ok:true, techs:[...] }  (each tech carries stActive from ServiceTitan)
+ * The admin page (admin.html) only stores optional overrides per tech:
+ * title, board, photo, "always show" and "hide". ServiceTitan data is cached
+ * for 15 minutes in Netlify Blobs; if ServiceTitan can't be reached the last
+ * good copy is used, and with no copy at all the old admin roster is served.
+ *
+ *   GET  /api/config               -> { ok, source, techs:[...], servicetitan:{...} }
  *   GET  /api/config?photo=<slug>  -> the stored image for that tech
- *   POST /api/config               -> save roster / upload a photo (password required)
+ *   POST /api/config               -> login / save overrides / upload a photo (password required)
  *
- * Requires the ADMIN_PASSWORD environment variable in Netlify.
- * After adding or changing it: Deploys -> Trigger deploy -> Clear cache and deploy site.
+ * Requires ADMIN_PASSWORD, plus the ST_* variables used by _st.js.
  */
 
 import { getStore } from "@netlify/blobs";
 import st from "./_st.js";
+import cfg from "../../config/board-config.json";
 
 export const config = { path: "/api/config" };
 
-const ROSTER_KEY = "roster";
+const ROSTER_KEY    = "roster";              // old admin roster: fallback + photo seed only
+const OVERRIDES_KEY = "overrides";           // admin overrides on top of ServiceTitan
+const ST_KEY        = "st-technicians-v2";   // cached ServiceTitan technician list
+const ST_TTL_MS     = 15 * 60 * 1000;
 
-/* Used only until the first save from the admin page */
+/* Old roster, used only if ServiceTitan has never been reachable */
 const DEFAULT_ROSTER = [
   { name: "Brandon Tibbott",   board: "service",   role: "Sewer Specialist",    photo: "photos/brandon.jpg",    pin: false, always: true,  hidden: false },
   { name: "Steve Springer",    board: "service",   role: "",                    photo: "photos/steve.jpg",      pin: false, always: true,  hidden: false },
@@ -56,15 +68,9 @@ const json = (body, status = 200) =>
 
 const slug = (name) =>
   String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-
-/* ---------- ServiceTitan active status ----------
-   A tech who is inactive in ServiceTitan comes off the live boards on their own.
-   The manual "Hide" box is kept separate: reactivating someone in ServiceTitan
-   brings them back without touching the admin page, and a manual hide survives. */
-const ST_KEY = "st-technicians";
-const ST_TTL_MS = 15 * 60 * 1000;
 const norm = (n) => String(n || "").trim().replace(/\s+/g, " ").toLowerCase();
 
+/* ---------- ServiceTitan ---------- */
 async function stTechnicians(store, force = false) {
   let cached = null;
   try { cached = await store.get(ST_KEY, { type: "json" }); } catch { /* none yet */ }
@@ -75,49 +81,135 @@ async function stTechnicians(store, force = false) {
     return { ...snap, source: "live" };
   } catch (err) {
     const error = String(err?.message || err);
-    /* ServiceTitan down or scope missing: keep the last good list, never hide everyone */
-    if (cached) return { ...cached, source: "stale", error };
+    if (cached) return { ...cached, source: "stale", error };   // keep the last good list
     return { at: 0, techs: null, source: "none", error };
   }
 }
 
-/* stActive: true / false from ServiceTitan, null when the name isn't found there */
-function withSt(roster, snap) {
-  const byName = new Map();
-  for (const s of snap.techs || []) {
-    const k = norm(s.name);
-    const prev = byName.get(k);
-    if (!prev || s.active) byName.set(k, s);   // same name twice: the active record wins
+/* Business unit name -> board key, using boards.unitMatch (e.g. "Drains Dig Install" -> install) */
+function boardForUnit(unit) {
+  const u = String(unit || "").toLowerCase();
+  if (!u) return null;
+  for (const [board, patterns] of Object.entries(cfg.boards?.unitMatch || {})) {
+    if ((patterns || []).some((p) => u.includes(String(p).toLowerCase()))) return board;
   }
-  return roster.map((t) => {
-    const s = snap.techs ? byName.get(norm(t.name)) : null;
-    const stActive = s ? s.active : null;
-    return {
-      ...t,
-      manualHidden: !!t.hidden,
-      stActive,
-      /* older TV pages only know "hidden", so fold ServiceTitan's status in here too */
-      hidden: !!t.hidden || stActive === false
-    };
-  });
+  return null;
 }
 
-function stSummary(roster, snap) {
-  const onRoster = new Set(roster.map((t) => norm(t.name)));
+/* ServiceTitan Position -> card title. "InstallProductionManager" -> "Install Production Manager" */
+function titleFor(positions) {
+  const first = (positions || []).find((p) => String(p).trim());
+  if (!first) return "";
+  const map = cfg.positionTitles || {};
+  if (map[first]) return map[first];
+  return String(first).replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
+}
+const isManager = (positions) => (positions || []).some((p) => /manager/i.test(p));
+
+/* Headshots committed to photos/, keyed by full ServiceTitan name */
+const photoFor = (name) => (cfg.photos || {})[name] || "";
+
+/* First time only: carry photos over from the old admin roster */
+function seedOverrides(legacy) {
+  return (legacy || [])
+    .filter((t) => t && t.name && t.photo)
+    .map((t) => ({ name: String(t.name).trim(), photo: String(t.photo).trim() }));
+}
+
+/* ServiceTitan list + admin overrides -> the roster the TV page reads */
+function buildRoster(snap, overrides) {
+  const ov = new Map((overrides || []).map((o) => [norm(o.name), o]));
+  const byName = new Map();
+  for (const s of snap.techs || []) {
+    if (!s.name) continue;
+    const k = norm(s.name);
+    const prev = byName.get(k);
+    if (!prev || (s.active && !prev.active)) byName.set(k, s);   // same name twice: active record wins
+  }
+
+  return [...byName.values()].map((s) => {
+    const o = ov.get(norm(s.name)) || {};
+    const stBoard = boardForUnit(s.businessUnit);
+    const stTitle = titleFor(s.positions);
+    const board = o.board || stBoard;
+
+    let reason = null;   // why this tech is kept off every board, including past winners
+    if (o.hidden) reason = "Hidden on the admin page";
+    else if (isManager(s.positions)) reason = "Manager in ServiceTitan";
+    else if (!board) reason = s.businessUnit
+      ? "Business unit “" + s.businessUnit + "” isn't on a board"
+      : "No business unit in ServiceTitan";
+
+    return {
+      name: s.name,
+      board: board || "service",
+      pin: !!board,                      // the board comes from ServiceTitan, not from which job they ran
+      role: o.role || stTitle,
+      photo: o.photo || photoFor(s.name),
+      always: o.always === undefined ? true : !!o.always,
+      stActive: s.active,
+      manualHidden: !!reason,
+      hidden: !!reason || !s.active,     // older TV pages only read "hidden"
+      reason,
+      /* for the admin page */
+      businessUnit: s.businessUnit,
+      positions: s.positions,
+      stBoard,
+      stTitle,
+      override: {
+        role: o.role || "",
+        board: o.board || "",
+        photo: o.photo || "",
+        always: o.always === undefined ? true : !!o.always,
+        hidden: !!o.hidden
+      }
+    };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function stSummary(snap) {
   return {
     syncedAt: snap.at ? new Date(snap.at).toISOString() : null,
     source: snap.source,
-    error: snap.error || null,
-    activeNotOnRoster: (snap.techs || [])
-      .filter((s) => s.active && !onRoster.has(norm(s.name)))
-      .map((s) => s.name)
-      .sort()
+    error: snap.error || null
   };
 }
 
-/* admin page gets the roster as saved, plus ServiceTitan's status beside it */
-function forAdmin(roster, snap) {
-  return withSt(roster, snap).map((t) => ({ ...t, hidden: t.manualHidden }));
+async function readOverrides(store) {
+  const saved = await store.get(OVERRIDES_KEY, { type: "json" });
+  if (saved) return saved;
+  return seedOverrides(await store.get(ROSTER_KEY, { type: "json" }));
+}
+
+async function rosterResponse(store, force) {
+  const snap = await stTechnicians(store, force);
+  if (!snap.techs) {
+    /* ServiceTitan never reachable: serve the old admin roster so the TVs keep working */
+    const legacy = (await store.get(ROSTER_KEY, { type: "json" })) || DEFAULT_ROSTER;
+    return { ok: true, source: "admin-fallback", techs: legacy, servicetitan: stSummary(snap) };
+  }
+  const techs = buildRoster(snap, await readOverrides(store));
+  return { ok: true, source: "servicetitan", techs, servicetitan: stSummary(snap) };
+}
+
+/* Keep only real overrides: anything left blank follows ServiceTitan */
+function cleanOverrides(list) {
+  return (list || [])
+    .filter((o) => o && String(o.name || "").trim())
+    .map((o) => {
+      const name = String(o.name).trim();
+      const out = { name };
+      const role = String(o.role || "").trim();
+      const board = String(o.board || "").trim().toLowerCase();
+      const photo = String(o.photo || "").trim();
+      if (role) out.role = role;
+      if (["service", "install", "sales"].includes(board)) out.board = board;
+      if (photo && photo !== photoFor(name)) out.photo = photo;
+      if (o.always === false) out.always = false;
+      if (o.hidden) out.hidden = true;
+      return out;
+    })
+    .filter((o) => Object.keys(o).length > 1);
 }
 
 export default async (req) => {
@@ -142,9 +234,7 @@ export default async (req) => {
 
     /* ---------- read the roster ---------- */
     if (req.method === "GET") {
-      const saved = (await configStore.get(ROSTER_KEY, { type: "json" })) || DEFAULT_ROSTER;
-      const snap = await stTechnicians(configStore);
-      return json({ ok: true, techs: withSt(saved, snap), servicetitan: stSummary(saved, snap) });
+      return json(await rosterResponse(configStore, false));
     }
 
     /* ---------- write ---------- */
@@ -157,26 +247,13 @@ export default async (req) => {
       if (body.password !== expected) return json({ ok: false, error: "Wrong password" }, 401);
 
       if (body.action === "login") {
-        const saved = (await configStore.get(ROSTER_KEY, { type: "json" })) || DEFAULT_ROSTER;
-        const snap = await stTechnicians(configStore, true);   // opening the admin page re-checks ServiceTitan
-        return json({ ok: true, techs: forAdmin(saved, snap), servicetitan: stSummary(saved, snap) });
+        return json(await rosterResponse(configStore, true));   // opening the admin page re-checks ServiceTitan
       }
 
       if (body.action === "save") {
-        const techs = (body.techs || [])
-          .filter((t) => t && String(t.name || "").trim())
-          .map((t) => ({
-            name:   String(t.name).trim(),
-            board:  String(t.board || "service").toLowerCase(),
-            role:   String(t.role || "").trim(),
-            photo:  String(t.photo || "").trim(),
-            pin:    !!t.pin,
-            always: !!t.always,
-            hidden: !!t.hidden
-          }));
-        await configStore.setJSON(ROSTER_KEY, techs);
-        const snap = await stTechnicians(configStore);
-        return json({ ok: true, techs: forAdmin(techs, snap), servicetitan: stSummary(techs, snap) });
+        const overrides = cleanOverrides(body.overrides);
+        await configStore.setJSON(OVERRIDES_KEY, overrides);
+        return json(await rosterResponse(configStore, false));
       }
 
       if (body.action === "photo") {

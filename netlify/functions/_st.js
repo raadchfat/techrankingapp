@@ -121,28 +121,43 @@ function toObjects(json) {
   });
 }
 
-/**
- * Every technician in ServiceTitan, active and inactive, as
- * [{ id, name, active }]. Needs the Settings API "Technicians" read scope
- * on this app (developer.servicetitan.io → My Apps → this app → Scopes).
- */
-async function getTechnicians() {
+/** Every row of a Settings API list (active and inactive). */
+async function settingsAll(resource, label) {
   const token = await getToken();
   const out = [];
   for (let page = 1; page <= 20; page++) {
-    const url = `${API_BASE}/settings/v2/tenant/${env('ST_TENANT_ID')}/technicians?active=Any&pageSize=200&page=${page}`;
+    const url = `${API_BASE}/settings/v2/tenant/${env('ST_TENANT_ID')}/${resource}?active=Any&pageSize=200&page=${page}`;
     const res = await fetch(url, { headers: headers(token) });
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Technicians failed (${res.status}): ${text.slice(0, 300)}`);
+      throw new Error(`${label} failed (${res.status}): ${text.slice(0, 300)}`);
     }
     const json = await res.json();
-    for (const t of json.data || []) {
-      out.push({ id: t.id, name: String(t.name || '').trim(), active: !!t.active });
-    }
+    out.push(...(json.data || []));
     if (!json.hasMore) break;
   }
   return out;
+}
+
+/**
+ * Every technician in ServiceTitan as
+ * [{ id, name, active, businessUnit, positions }].
+ * Needs these read scopes on this app (developer.servicetitan.io → My Apps):
+ * Settings → Technicians and Settings → Business Units.
+ */
+async function getTechnicians() {
+  const [techs, units] = await Promise.all([
+    settingsAll('technicians', 'Technicians'),
+    settingsAll('business-units', 'Business units'),
+  ]);
+  const unitName = new Map(units.map((u) => [u.id, String(u.name || '').trim()]));
+  return techs.map((t) => ({
+    id: t.id,
+    name: String(t.name || '').trim().replace(/\s+/g, ' '),
+    active: !!t.active,
+    businessUnit: unitName.get(t.businessUnitId) || '',
+    positions: Array.isArray(t.positions) ? t.positions.map(String) : [],
+  }));
 }
 
 module.exports = { getToken, getReportMeta, getReportData, getTechnicians, env };

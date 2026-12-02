@@ -155,12 +155,14 @@
 <main id="app" hidden>
   <div id="boards"></div>
   <p class="note">
-    <strong>Pin to board</strong> keeps a tech on the board you choose even if ServiceTitan says otherwise.
-    Leave it off and their ServiceTitan business unit decides.
+    <strong>ServiceTitan runs the board.</strong> Every active technician shows up on their own.
+    Their <strong>business unit</strong> picks the board, their <strong>Position</strong> is the title on the card,
+    and anyone whose Position says <strong>manager</strong> is left off. Inactive techs come off the boards
+    (checked every 15 minutes) and come back if they're reactivated.<br><br>
+    Everything on this page is optional and overrides ServiceTitan for that one person.
+    Leave a field blank to follow ServiceTitan.
     <strong>Always show</strong> gives them a card at the start of the month before any jobs post.
-    <strong>Hide</strong> removes them from every board without deleting their settings.
-    Anyone <strong>inactive in ServiceTitan</strong> comes off the boards on their own (checked every 15 minutes)
-    and comes back if they're reactivated there.
+    <strong>Hide</strong> keeps them off every board.
   </p>
 </main>
 
@@ -210,51 +212,54 @@ function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&l
 function initials(n){ return String(n).trim().split(/\s+/).map(w=>w[0]||"").join("").slice(0,2).toUpperCase() || "?"; }
 
 /* ---------------- Render ---------------- */
+const boardLabel = k => (BOARDS.find(b => b.key === k) || {label:k}).label.replace(" board","");
+
 function render(){
   const wrap = $("boards");
   wrap.innerHTML = "";
   wrap.appendChild(stPanel());
 
+  const active   = techs.filter(t => t.stActive !== false);
+  const onBoard  = active.filter(t => !t.reason);
+  const offBoard = active.filter(t => t.reason);
+  const inactive = techs.filter(t => t.stActive === false);
+
   BOARDS.forEach(b => {
-    const group = document.createElement("section");
-    group.className = "board-group";
-    const list = techs.filter(t => (t.board || "service") === b.key);
-
-    group.innerHTML =
-      '<div class="board-head"><h2>' + b.label + '</h2>' +
-      '<span>' + list.length + (list.length === 1 ? " person" : " people") +
-      (b.note ? " · " + b.note : "") + '</span></div>';
-
-    if(!list.length){
-      const e = document.createElement("div");
-      e.className = "empty";
-      e.textContent = "Nobody on this board yet.";
-      group.appendChild(e);
-    }
-
-    list.forEach(t => group.appendChild(techRow(t)));
-
-    const add = document.createElement("div");
-    add.className = "add-row";
-    const btn = document.createElement("button");
-    btn.className = "btn-ghost";
-    btn.textContent = "Add someone to " + b.label.replace(" board","");
-    btn.onclick = () => {
-      techs.push({ name:"", board:b.key, role:"", photo:"", pin:false, always:true, hidden:false });
-      setDirty(true); render();
-      const inputs = wrap.querySelectorAll('input[data-f="name"]');
-      if(inputs.length) inputs[inputs.length-1].focus();
-    };
-    add.appendChild(btn);
-    group.appendChild(add);
-
-    wrap.appendChild(group);
+    const list = onBoard.filter(t => t.board === b.key);
+    if(!list.length && b.key === "sales") return;
+    wrap.appendChild(group(b.label, list.length + (list.length === 1 ? " person" : " people") + (b.note ? " \u00b7 " + b.note : ""), list));
   });
+  if(offBoard.length)
+    wrap.appendChild(group("Not on the boards", "Active in ServiceTitan, kept off for the reason shown", offBoard));
+
+  if(inactive.length){
+    const d = document.createElement("details");
+    d.className = "board-group";
+    d.innerHTML = '<summary class="board-head" style="cursor:pointer"><h2 style="display:inline">Inactive in ServiceTitan</h2> <span>' +
+      inactive.length + ' people \u00b7 off the live boards, still shown as past winners</span></summary>';
+    inactive.forEach(t => d.appendChild(techRow(t)));
+    wrap.appendChild(d);
+  }
+}
+
+function group(title, sub, list){
+  const g = document.createElement("section");
+  g.className = "board-group";
+  g.innerHTML = '<div class="board-head"><h2>' + esc(title) + '</h2><span>' + esc(sub) + '</span></div>';
+  if(!list.length){
+    const e = document.createElement("div");
+    e.className = "empty";
+    e.textContent = "Nobody here right now.";
+    g.appendChild(e);
+  }
+  list.forEach(t => g.appendChild(techRow(t)));
+  return g;
 }
 
 function techRow(t){
+  const o = t.override;
   const row = document.createElement("div");
-  row.className = "tech" + (t.hidden ? " hidden-row" : "") + (t.stActive === false ? " st-off" : "");
+  row.className = "tech" + (t.reason || t.stActive === false ? " hidden-row" : "");
 
   /* photo */
   const av = document.createElement("div");
@@ -270,71 +275,62 @@ function techRow(t){
   av.onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); pick(); } };
   row.appendChild(av);
 
-  /* name */
-  const nameField = field("Name in ServiceTitan", "name", t, "text",
-    "Must match ServiceTitan exactly");
-  const badge = stBadge(t);
-  if(badge) nameField.appendChild(badge);
-  row.appendChild(nameField);
-  /* role */
-  row.appendChild(field("Title on the card", "role", t, "text", "e.g. Service Tech"));
+  /* name + what ServiceTitan says */
+  const nm = document.createElement("div");
+  nm.className = "col-span";
+  nm.innerHTML = '<div style="font-weight:700">' + esc(t.name) + '</div>' +
+    '<div style="font-size:12px;color:var(--faint)">' +
+      esc(t.businessUnit || "No business unit") + ' \u00b7 ' + esc((t.positions || []).join(", ") || "No position") + '</div>' +
+    (t.stActive === false ? '<span class="st-badge off">Inactive in ServiceTitan</span>'
+      : t.reason ? '<span class="st-badge none">' + esc(t.reason) + '</span>' : '');
+  row.appendChild(nm);
 
-  /* board */
+  /* title override */
+  const ti = document.createElement("div");
+  ti.className = "col-span";
+  ti.innerHTML = '<label class="field-label">Title on the card</label>';
+  const tin = document.createElement("input");
+  tin.type = "text"; tin.value = o.role; tin.placeholder = t.stTitle || "From ServiceTitan";
+  tin.oninput = () => { o.role = tin.value; setDirty(true); };
+  ti.appendChild(tin);
+  row.appendChild(ti);
+
+  /* board override */
   const bWrap = document.createElement("div");
   bWrap.className = "col-span";
   bWrap.innerHTML = '<label class="field-label">Board</label>';
   const sel = document.createElement("select");
+  const first = document.createElement("option");
+  first.value = ""; first.textContent = t.stBoard ? "ServiceTitan: " + boardLabel(t.stBoard) : "ServiceTitan: none";
+  sel.appendChild(first);
   BOARDS.forEach(b => {
-    const o = document.createElement("option");
-    o.value = b.key; o.textContent = b.label.replace(" board","");
-    if((t.board || "service") === b.key) o.selected = true;
-    sel.appendChild(o);
+    const op = document.createElement("option");
+    op.value = b.key; op.textContent = b.label.replace(" board","");
+    sel.appendChild(op);
   });
-  sel.onchange = () => { t.board = sel.value; setDirty(true); render(); };
+  sel.value = o.board || "";
+  sel.onchange = () => { o.board = sel.value; setDirty(true); };
   bWrap.appendChild(sel);
   row.appendChild(bWrap);
 
   /* toggles */
   const tg = document.createElement("div");
   tg.className = "toggles";
-  tg.appendChild(toggle("Pin to board", "pin", t));
-  tg.appendChild(toggle("Always show", "always", t));
-  tg.appendChild(toggle("Hide", "hidden", t, true));
+  tg.appendChild(toggle("Always show", "always", o));
+  tg.appendChild(toggle("Hide", "hidden", o));
   row.appendChild(tg);
 
-  /* remove */
-  const rm = document.createElement("button");
-  rm.className = "btn-danger";
-  rm.textContent = "Remove";
-  rm.onclick = () => {
-    if(t.name && !confirm("Remove " + t.name + " from the board settings?")) return;
-    techs.splice(techs.indexOf(t), 1);
-    setDirty(true); render();
-  };
-  row.appendChild(rm);
-
+  row.appendChild(document.createElement("div"));   // keeps the grid's last column
   return row;
 }
 
-function field(label, key, t, type, placeholder){
-  const w = document.createElement("div");
-  w.className = "col-span";
-  w.innerHTML = '<label class="field-label">' + label + '</label>';
-  const i = document.createElement("input");
-  i.type = type; i.value = t[key] || ""; i.placeholder = placeholder || "";
-  i.dataset.f = key;
-  i.oninput = () => { t[key] = i.value; setDirty(true); };
-  w.appendChild(i);
-  return w;
-}
-
-function toggle(label, key, t, rerender){
+function toggle(label, key, o){
   const l = document.createElement("label");
   l.className = "toggle";
-  const c = document.createElement("input");
-  c.type = "checkbox"; c.checked = !!t[key];
-  c.onchange = () => { t[key] = c.checked; setDirty(true); if(rerender) render(); };
-  l.appendChild(c);
+  const i = document.createElement("input");
+  i.type = "checkbox"; i.checked = !!o[key];
+  i.onchange = () => { o[key] = i.checked; setDirty(true); };
+  l.appendChild(i);
   l.appendChild(document.createTextNode(label));
   return l;
 }
@@ -356,6 +352,7 @@ $("photoInput").onchange = async e => {
     const dataUrl = await squareJpeg(file, 450);
     const res = await api({ action:"photo", name:t.name, dataUrl });
     t.photo = res.url + "&v=" + Date.now();  // cache-bust the new image
+    t.override.photo = t.photo;
     setDirty(true);
     render();
     setStatus("Photo ready — save to publish it", "dirty");
@@ -385,14 +382,6 @@ function squareJpeg(file, size){
 }
 
 /* ---------------- ServiceTitan ---------------- */
-function stBadge(t){
-  if(!t.name || !stInfo || !stInfo.syncedAt || t.stActive === undefined) return null;
-  const b = document.createElement("span");
-  if(t.stActive === true){ b.className = "st-badge on"; b.textContent = "Active in ServiceTitan"; }
-  else if(t.stActive === false){ b.className = "st-badge off"; b.textContent = "Inactive in ServiceTitan — off the boards"; }
-  else { b.className = "st-badge none"; b.textContent = "Not found in ServiceTitan — check spelling"; }
-  return b;
-}
 function stPanel(){
   const p = document.createElement("div");
   p.className = "st-panel";
@@ -403,36 +392,21 @@ function stPanel(){
   if(stInfo.error){
     p.classList.add("warn");
     p.innerHTML = "<strong>ServiceTitan check failed.</strong> " +
-      (when ? "Using the list from " + esc(when) + ". " : "Nobody is being hidden for ServiceTitan status until this works. ") +
+      (when ? "Showing ServiceTitan's list from " + esc(when) + ". "
+            : "The TVs are using the old roster until this works. ") +
       '<br><span style="color:var(--faint)">' + esc(stInfo.error) + "</span>";
     return p;
   }
   p.innerHTML = "<strong>Synced with ServiceTitan</strong> " + esc(when || "");
-  const missing = (stInfo.activeNotOnRoster || []).filter(n => !techs.some(t => t.name.trim().toLowerCase() === n.toLowerCase()));
-  if(missing.length){
-    const box = document.createElement("div");
-    box.className = "st-new";
-    box.innerHTML = "<span>Active in ServiceTitan but not set up here:</span>";
-    missing.forEach(n => {
-      const b = document.createElement("button");
-      b.className = "btn-ghost";
-      b.textContent = "Add " + n;
-      b.onclick = () => {
-        techs.push({ name:n, board:"service", role:"", photo:"", pin:false, always:true, hidden:false, stActive:true });
-        setDirty(true); render();
-      };
-      box.appendChild(b);
-    });
-    p.appendChild(box);
-  }
   return p;
 }
 
 /* ---------------- Load / save ---------------- */
 async function load(){
   const res = await api({ action:"login" });
-  techs = res.techs || [];
   stInfo = res.servicetitan || null;
+  if(res.source !== "servicetitan") throw new Error("Can't reach ServiceTitan right now: " + ((stInfo && stInfo.error) || "unknown error"));
+  techs = res.techs || [];
   sessionStorage.setItem("odAdminPw", pw);
   $("gate").hidden = true;  $("gate").style.display = "none";
   $("app").hidden = false;  $("app").style.display = "block";
@@ -441,18 +415,11 @@ async function load(){
 }
 
 $("saveBtn").onclick = async () => {
-  const named = techs.filter(t => t.name.trim());
-  const dupes = named.map(t => t.name.trim().toLowerCase())
-    .filter((n,i,a) => a.indexOf(n) !== i);
-  if(dupes.length){
-    setStatus("Two people share the name \u201C" + dupes[0] + "\u201D — names must be unique", "error");
-    return;
-  }
   $("saveBtn").disabled = true;
   setStatus("Saving…", "");
   try{
-    const res = await api({ action:"save", techs: named });
-    techs = res.techs || named;
+    const res = await api({ action:"save", overrides: techs.map(t => Object.assign({ name:t.name }, t.override)) });
+    if(res.source === "servicetitan") techs = res.techs;
     if(res.servicetitan) stInfo = res.servicetitan;
     setDirty(false);
     setStatus("Saved. The TVs will pick this up within 15 minutes.", "saved");
