@@ -97,3 +97,12 @@ pulls at most 3 months, so a fresh deploy can take a minute or two to fill in.
   A 15-minute board refresh is nowhere near that.
 - The app has **read-only** scope: the `technician` report category plus Settings →
   Technicians and Settings → Business Units (read) for the roster. It cannot modify anything in ServiceTitan.
+
+## Shop TV schedule feed
+
+`/api/schedule` (`netlify/functions/schedule.mjs`) returns today's technician schedule for the
+shop TV slide at od-slides.netlify.app (`?day=tomorrow` or `?date=YYYY-MM-DD` for other days).
+Public, like `/api/config`, so it whitelists fields: tech name, board, photo, arrival window,
+job type, business unit, status. No customer data. Cached 60 seconds in Netlify Blobs.
+Needs read scopes on the ServiceTitan app it uses (ST_SETTINGS_* if set, else ST_*): JPM
+Appointments, Jobs, Job Types; Dispatch Appointment Assignments, Non-Job Appointments.

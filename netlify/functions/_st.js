@@ -175,4 +175,28 @@ async function getTechnicians() {
   }));
 }
 
-module.exports = { getToken, getReportMeta, getReportData, getTechnicians, env };
+
+/**
+ * Every row of any paged ServiceTitan list, e.g. apiAll('jpm/v2/tenant/{t}/appointments', {...}).
+ * `{t}` is replaced by the tenant id. Uses the settings credentials (ST_SETTINGS_* when set,
+ * else the board app), so the app needs read scopes for whatever `path` reads.
+ */
+async function apiAll(path, params = {}, kind = 'settings', maxPages = 20) {
+  const token = await getToken(kind);
+  const out = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const q = new URLSearchParams({ ...params, page: String(page), pageSize: '200' });
+    const url = `${API_BASE}/${path.replace('{t}', env('ST_TENANT_ID'))}?${q}`;
+    const res = await fetch(url, { headers: headers(token, kind) });
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`${path.split('/{t}/')[1] || path} failed (${res.status}): ${text.slice(0, 300)}`);
+    }
+    const json = await res.json();
+    out.push(...(json.data || []));
+    if (!json.hasMore) break;
+  }
+  return out;
+}
+
+module.exports = { getToken, getReportMeta, getReportData, getTechnicians, apiAll, env };
