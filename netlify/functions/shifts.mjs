@@ -1,0 +1,174 @@
+/**
+ * netlify/functions/shifts.mjs
+ *
+ * The week's technician shifts from ServiceTitan (Schedule > Technician Shifts), for the
+ * shop TV slides at od-slides.netlify.app (one slide per team: Service, Plumbers, Installers).
+ *
+ *   GET /api/shifts                 -> this week, Sunday to Saturday, America/Chicago
+ *   GET /api/shifts?week=next       -> next week
+ *   GET /api/shifts?start=2026-12-13 -> the week starting that Sunday
+ *
+ * Public, like /api/config, so fields are copied by name: tech name, team, and per day the
+ * shift type (Scheduled / On call / Time off), times and the shift title. Time off shows
+ * only "Time off", never its title or note.
+ *
+ * Alarms (Rod 2026-12-13): a day is short when fewer techs on a team are working than its
+ * minimum. Working = a Scheduled or On-call shift that day that no Time off overlaps.
+ * Each alarm is checked for this week and next week, so the TV warns ahead.
+ *
+ * ServiceTitan reads: Dispatch Technician Shifts, Settings Technicians and Business Units.
+ */
+
+import { getStore } from "@netlify/blobs";
+import st from "./_st.js";
+
+export const config = { path: "/api/shifts" };
+
+const TZ = "America/Chicago";
+const TTL_MS = 5 * 60 * 1000;
+
+/* Teams = business units. min = [Sun, Mon, Tue, Wed, Thu, Fri, Sat]; 0 = no alarm. */
+const TEAMS = [
+  { key: "service", title: "Service",    match: /drains service/i,           min: [1, 4, 4, 4, 4, 4, 2] },
+  { key: "plumbers", title: "Plumbers",  match: /plumbing/i,                 min: [0, 0, 0, 0, 0, 0, 0] },
+  { key: "install", title: "Installers", match: /install/i,                  min: [0, 4, 4, 4, 4, 4, 0] }
+];
+const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" }
+  });
+
+/* ---------- time helpers (America/Chicago) ---------- */
+function ctParts(d) {
+  const p = {};
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23", weekday: "short"
+  }).formatToParts(d).forEach((x) => { p[x.type] = x.value; });
+  return p;
+}
+const ctDate = (d) => { const p = ctParts(d); return `${p.year}-${p.month}-${p.day}`; };
+function ctMidnightUtc(ymd) {
+  const guess = new Date(`${ymd}T06:00:00Z`);
+  const p = ctParts(guess);
+  const shown = Number(p.hour) * 60 + Number(p.minute);
+  return new Date(guess.getTime() - shown * 60000 + (p.day !== ymd.slice(8) ? 86400000 : 0));
+}
+function addDays(ymd, n) { const d = new Date(`${ymd}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+const weekday = (ymd) => new Date(`${ymd}T12:00:00Z`).getUTCDay();
+function clock(iso) {
+  const p = ctParts(new Date(iso));
+  let h = Number(p.hour); const m = p.minute;
+  const ap = h < 12 ? "am" : "pm";
+  h = h % 12 || 12;
+  return m === "00" ? `${h}${ap}` : `${h}:${m}${ap}`;
+}
+const shortDate = (ymd) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8))}`;
+
+/* ---------- build ---------- */
+async function weekData(sunday) {
+  const from = ctMidnightUtc(sunday).toISOString();
+  const to = ctMidnightUtc(addDays(sunday, 7)).toISOString();
+  const [shifts, techs, units] = await Promise.all([
+    st.apiAll("dispatch/v2/tenant/{t}/technician-shifts", { startsOnOrAfter: addDaysIso(from, -1), endsOnOrBefore: addDaysIso(to, 1), active: "True" }),
+    st.apiAll("settings/v2/tenant/{t}/technicians", { active: "True" }),
+    st.apiAll("settings/v2/tenant/{t}/business-units", { active: "Any" })
+  ]);
+  const unitName = Object.fromEntries(units.map((u) => [u.id, String(u.name || "")]));
+  const days = []; for (let i = 0; i < 7; i++) days.push(addDays(sunday, i));
+
+  const teams = TEAMS.map((t) => ({ key: t.key, title: t.title, min: t.min, techs: [] }));
+  const techRow = {};
+  techs.forEach((t) => {
+    const unit = unitName[t.businessUnitId] || "";
+    const team = teams.find((x, i) => TEAMS[i].match.test(unit));
+    if (!team) return;
+    const row = { name: String(t.name || "").trim().replace(/\s+/g, " "), days: days.map(() => []) };
+    team.techs.push(row);
+    techRow[t.id] = row;
+  });
+
+  shifts.forEach((s) => {
+    const row = techRow[s.technicianId];
+    if (!row || s.active === false) return;
+    const ymd = ctDate(new Date(s.start));
+    const i = days.indexOf(ymd);
+    if (i < 0) return;
+    const type = s.shiftType === "TimeOff" ? "off" : s.shiftType === "OnCall" ? "oncall" : "scheduled";
+    row.days[i].push({
+      type,
+      start: s.start,
+      end: s.end,
+      time: `${clock(s.start)}–${clock(s.end)}`,
+      title: type === "off" ? "Time off" : String(s.title || "").trim().slice(0, 40)
+    });
+  });
+
+  teams.forEach((team) => {
+    team.techs.sort((a, b) => a.name.localeCompare(b.name));
+    team.techs.forEach((r) => r.days.forEach((d) => d.sort((a, b) => (a.start < b.start ? -1 : 1))));
+    team.working = days.map((ymd, i) => team.techs.filter((r) => {
+      /* working = a Scheduled or On-call shift that no Time off overlaps */
+      const d = r.days[i], offs = d.filter((x) => x.type === "off");
+      return d.some((x) => x.type !== "off" && !offs.some((o) => o.start < x.end && x.start < o.end));
+    }).length);
+    team.off = days.map((ymd, i) => team.techs.filter((r) => r.days[i].some((x) => x.type === "off")).length);
+    team.alarms = [];
+    days.forEach((ymd, i) => {
+      const need = team.min[weekday(ymd)];
+      if (need && team.working[i] < need) {
+        team.alarms.push({
+          date: ymd, day: DAY[weekday(ymd)], dayLong: DAY_LONG[weekday(ymd)], label: `${DAY[weekday(ymd)]} ${shortDate(ymd)}`,
+          working: team.working[i], need, timeOff: team.off[i]
+        });
+      }
+    });
+    team.techs.forEach((r) => r.days.forEach((d) => d.forEach((x) => { delete x.start; delete x.end; })));
+  });
+  return { days, teams };
+}
+function addDaysIso(iso, n) { return new Date(new Date(iso).getTime() + n * 86400000).toISOString(); }
+
+export default async (req) => {
+  const url = new URL(req.url);
+  const today = ctDate(new Date());
+  let sunday = addDays(today, -weekday(today));
+  if (url.searchParams.get("week") === "next") sunday = addDays(sunday, 7);
+  const q = url.searchParams.get("start");
+  if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) sunday = addDays(q, -weekday(q));
+
+  let store = null;
+  try { store = getStore("shifts"); } catch { /* local test */ }
+  const key = `week-${sunday}`;
+  let cached = null;
+  if (store) { try { cached = await store.get(key, { type: "json" }); } catch { /* none */ } }
+  if (cached && Date.now() - cached.at < TTL_MS) return json({ ...cached.body, source: "cache" });
+
+  try {
+    const [cur, next] = await Promise.all([weekData(sunday), weekData(addDays(sunday, 7))]);
+    const body = {
+      ok: true,
+      today,
+      weekStart: sunday,
+      label: `${shortDate(sunday)} – ${shortDate(addDays(sunday, 6))}`,
+      updated: clock(new Date().toISOString()),
+      days: cur.days.map((d) => ({ date: d, day: DAY[weekday(d)], num: Number(d.slice(8)), today: d === today })),
+      teams: cur.teams.map((t, i) => ({
+        key: t.key, title: t.title, techs: t.techs, working: t.working, min: t.min,
+        alarms: t.alarms.filter((a) => a.date >= today),
+        nextWeekAlarms: next.teams[i].alarms
+      }))
+    };
+    if (store) { try { await store.setJSON(key, { at: Date.now(), body }); } catch { /* optional */ } }
+    return json({ ...body, source: "servicetitan" });
+  } catch (err) {
+    if (cached) return json({ ...cached.body, source: "stale", error: String(err.message || err).slice(0, 200) });
+    return json({ ok: false, error: String(err.message || err).slice(0, 300) }, 502);
+  }
+};
+
+export { weekData };
