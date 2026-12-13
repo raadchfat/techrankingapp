@@ -229,6 +229,14 @@ function durMin(d) {   // "01:30:00" or "1.02:00:00"
 
 export default async (req) => {
   const url = new URL(req.url);
+  if (url.searchParams.get("debug") === "scopes") {   /* TEMPORARY: scope names only, no ids or keys */
+    try {
+      const tok = await st.getToken("settings");
+      const claims = JSON.parse(Buffer.from(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString());
+      const sc = [].concat(claims.scope || []).filter((x) => /jpm|dispatch|appoint|job/i.test(x));
+      return json({ ok: true, credentials: process.env.ST_SETTINGS_CLIENT_ID ? "ST_SETTINGS_*" : "ST_*", scopes: sc, totalScopes: [].concat(claims.scope || []).length });
+    } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 200) }); }
+  }
   const today = ctDate(new Date());
   let ymd = today;
   if (url.searchParams.get("day") === "tomorrow") ymd = addDays(today, 1);
