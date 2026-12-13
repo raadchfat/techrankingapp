@@ -35,6 +35,21 @@ const TEAMS = [
 ];
 /* Not on the shift slides (Rod 2026-12-13): subcontractors */
 const EXCLUDE = [/^david solokhin$/i];
+/* Paid holidays from the employee handbook (Omaha-Drain-Brain/Resources/employee-handbook.md):
+   never marked short-staffed. */
+function holiday(ymd) {
+  const y = Number(ymd.slice(0, 4)), m = Number(ymd.slice(5, 7)), d = Number(ymd.slice(8));
+  const nth = (month, wd, n) => {           // n-th weekday (0=Sun) of a month
+    const first = new Date(Date.UTC(y, month - 1, 1)).getUTCDay();
+    return 1 + ((wd - first + 7) % 7) + (n - 1) * 7;
+  };
+  if (m === 1 && d === 1) return "New Year's Day";
+  if (m === 7 && d === 4) return "July 4th";
+  if (m === 9 && d === nth(9, 1, 1)) return "Labor Day";
+  if (m === 11 && d === nth(11, 4, 4)) return "Thanksgiving";
+  if (m === 12 && d === 25) return "Christmas";
+  return "";
+}
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -123,7 +138,7 @@ async function weekData(sunday) {
     team.alarms = [];
     days.forEach((ymd, i) => {
       const need = team.min[weekday(ymd)];
-      if (need && team.working[i] < need) {
+      if (need && !holiday(ymd) && team.working[i] < need) {
         team.alarms.push({
           date: ymd, day: DAY[weekday(ymd)], dayLong: DAY_LONG[weekday(ymd)], label: `${DAY[weekday(ymd)]} ${shortDate(ymd)}`,
           working: team.working[i], need, timeOff: team.off[i]
@@ -159,7 +174,7 @@ export default async (req) => {
       weekStart: sunday,
       label: `${shortDate(sunday)} – ${shortDate(addDays(sunday, 6))}`,
       updated: clock(new Date().toISOString()),
-      days: cur.days.map((d) => ({ date: d, day: DAY[weekday(d)], num: Number(d.slice(8)), today: d === today })),
+      days: cur.days.map((d) => ({ date: d, day: DAY[weekday(d)], num: Number(d.slice(8)), today: d === today, holiday: holiday(d) })),
       teams: cur.teams.map((t, i) => ({
         key: t.key, title: t.title, techs: t.techs, working: t.working, min: t.min,
         alarms: t.alarms.filter((a) => a.date >= today),
