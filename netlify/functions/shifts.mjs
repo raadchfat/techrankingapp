@@ -33,6 +33,8 @@ const TEAMS = [
   { key: "plumbers", title: "Plumbers",  match: /plumbing/i,                 min: [0, 0, 0, 0, 0, 0, 0] },
   { key: "install", title: "Installers", match: /install/i,                  min: [0, 4, 4, 4, 4, 4, 0] }
 ];
+/* Not on the shift slides (Rod 2026-12-13): subcontractors */
+const EXCLUDE = [/^david solokhin$/i];
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -87,6 +89,7 @@ async function weekData(sunday) {
     const unit = unitName[t.businessUnitId] || "";
     const team = teams.find((x, i) => TEAMS[i].match.test(unit));
     if (!team) return;
+    if (EXCLUDE.some((re) => re.test(String(t.name || "").trim()))) return;
     const row = { name: String(t.name || "").trim().replace(/\s+/g, " "), days: days.map(() => []) };
     team.techs.push(row);
     techRow[t.id] = row;
