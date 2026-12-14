@@ -90,10 +90,12 @@ const shortDate = (ymd) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8))}`;
 async function weekData(sunday) {
   const from = ctMidnightUtc(sunday).toISOString();
   const to = ctMidnightUtc(addDays(sunday, 7)).toISOString();
-  const [shifts, techs, units] = await Promise.all([
+  const [shifts, techs, units, events] = await Promise.all([
     st.apiAll("dispatch/v2/tenant/{t}/technician-shifts", { startsOnOrAfter: addDaysIso(from, -1), endsOnOrBefore: addDaysIso(to, 1), active: "True" }),
     st.apiAll("settings/v2/tenant/{t}/technicians", { active: "True" }),
-    st.apiAll("settings/v2/tenant/{t}/business-units", { active: "Any" })
+    st.apiAll("settings/v2/tenant/{t}/business-units", { active: "Any" }),
+    /* Call-outs and vacations entered on the dispatch board as non-job events (Rod 2026-12-14) */
+    st.apiAll("dispatch/v2/tenant/{t}/non-job-appointments", { startsOnOrAfter: addDaysIso(from, -3) }).catch(() => [])
   ]);
   const unitName = Object.fromEntries(units.map((u) => [u.id, String(u.name || "")]));
   const days = []; for (let i = 0; i < 7; i++) days.push(addDays(sunday, i));
@@ -123,6 +125,25 @@ async function weekData(sunday) {
       end: s.end,
       time: `${clock(s.start)}–${clock(s.end)}`,
       title: type === "off" ? "Time off" : String(s.title || "").trim().slice(0, 40)
+    });
+  });
+
+  /* A non-job event named like time off (called out, vacation, sick, day off, PTO, no call no show,
+     unpaid, leave) and 4+ hours long counts as Time off. Meals and meetings don't. */
+  const OFF_RE = /call(ed)?\s*(out|in)|vacation|sick|day\s*off|\boff\b|pto|no\s*call|no\s*show|unpaid|leave|time\s*off/i;
+  const dur = (x) => { const m = String(x || "").match(/^(?:(\d+)\.)?(\d+):(\d+)/); return m ? ((Number(m[1] || 0) * 24 + Number(m[2])) * 60 + Number(m[3])) * 60000 : 0; };
+  events.forEach((e) => {
+    const row = techRow[e.technicianId];
+    if (!row || e.active === false || !e.start || !OFF_RE.test(String(e.name || ""))) return;
+    const ms = dur(e.duration);
+    if (ms < 4 * 3600000) return;
+    const start = new Date(e.start), end = new Date(start.getTime() + ms);
+    days.forEach((ymd, i) => {
+      const d0 = ctMidnightUtc(ymd), d1 = ctMidnightUtc(addDays(ymd, 1));
+      if (start < d1 && end > d0) {
+        const s0 = new Date(Math.max(start, d0)).toISOString(), e0 = new Date(Math.min(end, d1)).toISOString();
+        row.days[i].push({ type: "off", start: s0, end: e0, time: `${clock(s0)}–${clock(e0)}`, title: "Time off" });
+      }
     });
   });
 
