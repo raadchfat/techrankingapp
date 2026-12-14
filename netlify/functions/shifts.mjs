@@ -4,9 +4,9 @@
  * The week's technician shifts from ServiceTitan (Schedule > Technician Shifts), for the
  * shop TV slides at od-slides.netlify.app (one slide per team: Service, Plumbers, Installers).
  *
- *   GET /api/shifts                 -> this week, Sunday to Saturday, America/Chicago
+ *   GET /api/shifts                 -> this week, Monday to Sunday, America/Chicago (Rod 2026-12-13)
  *   GET /api/shifts?week=next       -> next week
- *   GET /api/shifts?start=2026-12-13 -> the week starting that Sunday
+ *   GET /api/shifts?start=2026-12-13 -> the week holding that date (Monday start)
  *
  * Public, like /api/config, so fields are copied by name: tech name, team, and per day the
  * shift type (Scheduled / On call / Time off), times and the shift title. Time off shows
@@ -154,10 +154,10 @@ function addDaysIso(iso, n) { return new Date(new Date(iso).getTime() + n * 8640
 export default async (req) => {
   const url = new URL(req.url);
   const today = ctDate(new Date());
-  let sunday = addDays(today, -weekday(today));
+  let sunday = addDays(today, -((weekday(today) + 6) % 7));   /* week starts Monday (Rod 2026-12-13); name kept */
   if (url.searchParams.get("week") === "next") sunday = addDays(sunday, 7);
   const q = url.searchParams.get("start");
-  if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) sunday = addDays(q, -weekday(q));
+  if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) sunday = addDays(q, -((weekday(q) + 6) % 7));
 
   let store = null;
   try { store = getStore("shifts"); } catch { /* local test */ }
