@@ -98,7 +98,7 @@ async function weekData(sunday) {
     /* Call-outs and vacations entered on the dispatch board as non-job events (Rod 2026-12-14) */
     st.apiAll("dispatch/v2/tenant/{t}/non-job-appointments", { startsOnOrAfter: addDaysIso(from, -3) }).catch(() => []),
     /* Clock-ins (ClockIO 301): a tech who clocked in worked that day even with no shift (Rod 2026-12-15) */
-    st.apiAll("payroll/v2/tenant/{t}/non-job-timesheets", { modifiedOnOrAfter: addDaysIso(from, -1) }).catch((e) => { clockErr = String(e.message || e).slice(0, 120); return []; })
+    st.apiAll("payroll/v2/tenant/{t}/non-job-timesheets", { modifiedOnOrAfter: addDaysIso(from, -1) }).catch((e) => { clockErr = String(e.message || e).slice(0, 400); return []; })
   ]);
   const unitName = Object.fromEntries(units.map((u) => [u.id, String(u.name || "")]));
   const days = []; for (let i = 0; i < 7; i++) days.push(addDays(sunday, i));
