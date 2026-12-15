@@ -210,7 +210,7 @@ export default async (req) => {
       today,
       weekStart: sunday,
       label: `${shortDate(sunday)} – ${shortDate(addDays(sunday, 6))}`,
-      updated: clock(new Date().toISOString()), clockins: cur.clockins, clockErr: cur.clockErr,
+      updated: clock(new Date().toISOString()),
       days: cur.days.map((d) => ({ date: d, day: DAY[weekday(d)], num: Number(d.slice(8)), today: d === today, holiday: holiday(d) })),
       teams: cur.teams.map((t, i) => ({
         key: t.key, title: t.title, techs: t.techs, working: t.working, min: t.min,
