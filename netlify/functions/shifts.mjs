@@ -90,12 +90,14 @@ const shortDate = (ymd) => `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8))}`;
 async function weekData(sunday) {
   const from = ctMidnightUtc(sunday).toISOString();
   const to = ctMidnightUtc(addDays(sunday, 7)).toISOString();
-  const [shifts, techs, units, events] = await Promise.all([
+  const [shifts, techs, units, events, clockins] = await Promise.all([
     st.apiAll("dispatch/v2/tenant/{t}/technician-shifts", { startsOnOrAfter: addDaysIso(from, -1), endsOnOrBefore: addDaysIso(to, 1), active: "True" }),
     st.apiAll("settings/v2/tenant/{t}/technicians", { active: "True" }),
     st.apiAll("settings/v2/tenant/{t}/business-units", { active: "Any" }),
     /* Call-outs and vacations entered on the dispatch board as non-job events (Rod 2026-12-14) */
-    st.apiAll("dispatch/v2/tenant/{t}/non-job-appointments", { startsOnOrAfter: addDaysIso(from, -3) }).catch(() => [])
+    st.apiAll("dispatch/v2/tenant/{t}/non-job-appointments", { startsOnOrAfter: addDaysIso(from, -3) }).catch(() => []),
+    /* Clock-ins (ClockIO 301): a tech who clocked in worked that day even with no shift (Rod 2026-12-15) */
+    st.apiAll("payroll/v2/tenant/{t}/non-job-timesheets", { modifiedOnOrAfter: addDaysIso(from, -1) }).catch(() => [])
   ]);
   const unitName = Object.fromEntries(units.map((u) => [u.id, String(u.name || "")]));
   const days = []; for (let i = 0; i < 7; i++) days.push(addDays(sunday, i));
@@ -145,6 +147,19 @@ async function weekData(sunday) {
         row.days[i].push({ type: "off", start: s0, end: e0, time: `${clock(s0)}–${clock(e0)}`, title: "Time off" });
       }
     });
+  });
+
+  clockins.forEach((c) => {
+    const row = techRow[c.employeeId];
+    if (!row || c.active === false || c.timesheetCodeId !== 301 || !c.startedOn) return;
+    const i = days.indexOf(ctDate(new Date(c.startedOn)));
+    if (i < 0) return;
+    const d = row.days[i];
+    if (d.some((x) => x.type === "scheduled")) return;
+    const end = c.endedOn || new Date(new Date(c.startedOn).getTime() + 8 * 3600000).toISOString();
+    /* clocked in beats a time-off mark for the same day */
+    for (let k = d.length - 1; k >= 0; k--) if (d[k].type === "off") d.splice(k, 1);
+    d.push({ type: "scheduled", start: c.startedOn, end, time: `${clock(c.startedOn)}–${clock(end)}`, title: "Clocked in" });
   });
 
   teams.forEach((team) => {
