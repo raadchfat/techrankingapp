@@ -205,6 +205,8 @@ function upcoming(weeks, today, teamIdx) {
     if (ymd <= today || ymd > last) return;
     const o = d.find((x) => x.type === "off" && x.kind !== "Call-out");
     if (!o) return;
+    /* a plain "Off" on Sat/Sun is a routine weekend, not requested time off */
+    if (o.kind === "Time off" && (weekday(ymd) === 0 || weekday(ymd) === 6)) return;
     (byTech[r.name] = byTech[r.name] || []).push({ ymd, kind: o.kind });
   })));
   const out = [];
