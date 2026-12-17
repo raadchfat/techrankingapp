@@ -191,9 +191,10 @@ async function weekData(sunday) {
 function offKind(text) {
   const t = String(text || "");
   if (/no\s*call|no\s*show|call(ed)?\s*(out|in)/i.test(t)) return "Call-out";
+  if (/holiday|company\s*closed/i.test(t)) return "Holiday";
   if (/vacation/i.test(t)) return "Vacation";
+  if (/unpaid/i.test(t)) return "Unpaid";   /* before PTO: "unpaid time off" holds "paid time" (Rod 2026-12-17) */
   if (/\bpto\b|paid\s*time/i.test(t)) return "PTO";
-  if (/unpaid/i.test(t)) return "Unpaid";
   if (/sick/i.test(t)) return "Sick";
   return "Time off";
 }
@@ -203,7 +204,9 @@ function upcoming(weeks, today, teamIdx) {
   weeks.forEach((w) => w.teams[teamIdx].techs.forEach((r) => r.days.forEach((d, i) => {
     const ymd = w.days[i];
     if (ymd <= today || ymd > last) return;
-    const o = d.find((x) => x.type === "off" && x.kind !== "Call-out");
+    const offs = d.filter((x) => x.type === "off" && x.kind !== "Call-out" && x.kind !== "Holiday");
+    const o = offs.find((x) => x.kind !== "Time off") || d.find((x) => x.type === "off" && x.kind !== "Call-out" && x.kind !== "Holiday");
+    if (holiday(ymd)) return;   /* company holidays are not personal time off */
     if (!o) return;
     /* a plain "Off" on Sat/Sun is a routine weekend, not requested time off */
     if (o.kind === "Time off" && (weekday(ymd) === 0 || weekday(ymd) === 6)) return;
