@@ -257,6 +257,8 @@ export default async (req) => {
         upcomingOff: upcoming([cur, next], today, i)
       }))
     };
+    /* Rod 2026-12-17: the type of time off is never shown; it is only used above to drop call-outs and holidays */
+    body.teams.forEach((t) => { t.upcomingOff.forEach((u) => { delete u.kind; }); t.techs.forEach((r) => r.days.forEach((d) => d.forEach((x) => { delete x.kind; }))); });
     if (store) { try { await store.setJSON(key, { at: Date.now(), body }); } catch { /* optional */ } }
     return json({ ...body, source: "servicetitan" });
   } catch (err) {
