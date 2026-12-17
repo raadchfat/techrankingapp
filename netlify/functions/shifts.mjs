@@ -127,7 +127,8 @@ async function weekData(sunday) {
       start: s.start,
       end: s.end,
       time: `${clock(s.start)}–${clock(s.end)}`,
-      title: type === "off" ? "Time off" : String(s.title || "").trim().slice(0, 40)
+      title: type === "off" ? "Time off" : String(s.title || "").trim().slice(0, 40),
+      ...(type === "off" ? { kind: offKind(`${s.title || ""} ${s.note || ""}`) } : {})
     });
   });
 
@@ -145,7 +146,7 @@ async function weekData(sunday) {
       const d0 = ctMidnightUtc(ymd), d1 = ctMidnightUtc(addDays(ymd, 1));
       if (start < d1 && end > d0) {
         const s0 = new Date(Math.max(start, d0)).toISOString(), e0 = new Date(Math.min(end, d1)).toISOString();
-        row.days[i].push({ type: "off", start: s0, end: e0, time: `${clock(s0)}–${clock(e0)}`, title: "Time off" });
+        row.days[i].push({ type: "off", start: s0, end: e0, time: `${clock(s0)}–${clock(e0)}`, title: "Time off", kind: offKind(e.name) });
       }
     });
   });
@@ -186,6 +187,38 @@ async function weekData(sunday) {
   });
   return { days, teams, clockins: clockins.length, clockErr };
 }
+/* Rod 2026-12-17: the kind of time off, as one word only (never the title or note itself). */
+function offKind(text) {
+  const t = String(text || "");
+  if (/no\s*call|no\s*show|call(ed)?\s*(out|in)/i.test(t)) return "Call-out";
+  if (/vacation/i.test(t)) return "Vacation";
+  if (/\bpto\b|paid\s*time/i.test(t)) return "PTO";
+  if (/unpaid/i.test(t)) return "Unpaid";
+  if (/sick/i.test(t)) return "Sick";
+  return "Time off";
+}
+/* Rod 2026-12-17: planned time off (not call-outs) from tomorrow through 7 days out, one entry per tech per run of days. */
+function upcoming(weeks, today, teamIdx) {
+  const last = addDays(today, 7), byTech = {};
+  weeks.forEach((w) => w.teams[teamIdx].techs.forEach((r) => r.days.forEach((d, i) => {
+    const ymd = w.days[i];
+    if (ymd <= today || ymd > last) return;
+    const o = d.find((x) => x.type === "off" && x.kind !== "Call-out");
+    if (!o) return;
+    (byTech[r.name] = byTech[r.name] || []).push({ ymd, kind: o.kind });
+  })));
+  const out = [];
+  Object.keys(byTech).forEach((name) => {
+    const ds = byTech[name].sort((a, b) => (a.ymd < b.ymd ? -1 : 1));
+    let cur = null;
+    ds.forEach((d) => {
+      if (cur && addDays(cur.to, 1) === d.ymd && (cur.kind === d.kind || cur.kind === "Time off" || d.kind === "Time off")) { cur.to = d.ymd; if (cur.kind === "Time off") cur.kind = d.kind; }
+      else { cur = { name, from: d.ymd, to: d.ymd, kind: d.kind }; out.push(cur); }
+    });
+  });
+  out.forEach((u) => { u.label = u.from === u.to ? `${DAY[weekday(u.from)]} ${shortDate(u.from)}` : `${DAY[weekday(u.from)]} ${shortDate(u.from)} – ${DAY[weekday(u.to)]} ${shortDate(u.to)}`; u.days = Math.round((Date.parse(u.to) - Date.parse(u.from)) / 86400000) + 1; });
+  return out.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.name.localeCompare(b.name)));
+}
 function addDaysIso(iso, n) { return new Date(new Date(iso).getTime() + n * 86400000).toISOString(); }
 
 export default async (req) => {
@@ -215,7 +248,8 @@ export default async (req) => {
       teams: cur.teams.map((t, i) => ({
         key: t.key, title: t.title, techs: t.techs, working: t.working, min: t.min,
         alarms: t.alarms.filter((a) => a.date >= today),
-        nextWeekAlarms: next.teams[i].alarms
+        nextWeekAlarms: next.teams[i].alarms,
+        upcomingOff: upcoming([cur, next], today, i)
       }))
     };
     if (store) { try { await store.setJSON(key, { at: Date.now(), body }); } catch { /* optional */ } }
