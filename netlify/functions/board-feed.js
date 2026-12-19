@@ -12,6 +12,13 @@
  */
 
 const { getReportMeta, getReportData } = require('./_st');
+const { getStore, connectLambda } = require('@netlify/blobs');
+
+// Shared cache (Rod 2026-12-19): every TV and board load used to call
+// ServiceTitan directly, and the Reporting API answered 429 (rate limit),
+// so the board showed "Feed unreachable". Now one fresh copy is kept for
+// TTL_MS and, if ServiceTitan refuses or fails, the last good copy is served.
+const TTL_MS = 5 * 60 * 1000;
 const cfg = require('../../config/board-config.json');
 
 const TZ = cfg.timezone || 'America/Chicago';
@@ -20,6 +27,15 @@ exports.handler = async (event) => {
   const qs = (event && event.queryStringParameters) || {};
   const range = (qs.range || 'mtd').toLowerCase();
   const debug = qs.debug === '1';
+
+  let store = null;
+  let cached = null;
+  const key = `feed-${range}`;
+  if (!debug) {
+    try { connectLambda(event); store = getStore('board-feed'); } catch { /* local test */ }
+    if (store) { try { cached = await store.get(key, { type: 'json' }); } catch { /* none */ } }
+    if (cached && Date.now() - cached.at < TTL_MS) return json(200, { ...cached.body, cache: 'fresh' });
+  }
 
   try {
     const { techs, rows, fields, parameters, notes } = await fetchTechs(dateRange(range));
@@ -60,8 +76,10 @@ exports.handler = async (event) => {
       };
     }
 
+    if (store) { try { await store.setJSON(key, { at: Date.now(), body: payload }); } catch { /* optional */ } }
     return json(200, payload);
   } catch (err) {
+    if (cached) return json(200, { ...cached.body, cache: 'stale', error: String(err.message || err).slice(0, 200) });
     return json(500, { ok: false, error: err.message });
   }
 };
