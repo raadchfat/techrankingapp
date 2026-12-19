@@ -93,8 +93,8 @@
   .tile.v2t.bad .t-label{color:var(--ink-r)}
   .tile.v2t.na .t-val{color:var(--ink-n)}
   .tile.v2t.wide{grid-column:span 2}
-  .tile .t-goal{font-size:.95vh;font-weight:600;opacity:.65;line-height:1.1;margin-top:.1vh;text-transform:none;letter-spacing:0}
-  .card.featured.v2 .tile .t-goal{font-size:1.15vh}
+  .tile .t-goal{font-size:1.15vh;font-weight:600;opacity:.65;line-height:1.1;margin-top:.1vh;text-transform:none;letter-spacing:0}
+  .card.featured.v2 .tile .t-goal{font-size:1.35vh}
   .v2bar .bg{font-weight:600;opacity:.7}
   .tile.v2t .tg{font-size:.7em;font-weight:700;opacity:.6}
   .card.v2 .v2strip{border-radius:.7vh;background:var(--fill-n);padding:.5vh .3vw;text-align:center;margin-top:.35vh}
@@ -179,7 +179,7 @@
     <div class="grid" id="grid"></div>
   </div>
   <div class="winners" id="winners" style="display:none"></div>
-  <div class="fineprint" id="finePrint"><b>Total Revenue:</b> completed job revenue incl. adjustments — goal $52.6K/mo&nbsp;·&nbsp;<b>Sales:</b> total $ sold on your jobs — goal $229.4K/mo&nbsp;·&nbsp;<b>Close:</b> converted jobs ÷ opportunities (Total Conversion Rate) — goal 86%&nbsp;·&nbsp;<b>Avg Ticket:</b> revenue ÷ completed jobs — goal $1,013&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 100%</div>
+  <div class="fineprint" id="finePrint"><b>Total Revenue:</b> completed job revenue incl. adjustments — goal $47.3K/mo&nbsp;·&nbsp;<b>Sales:</b> total $ sold on your jobs — goal $206.5K/mo&nbsp;·&nbsp;<b>Close:</b> converted jobs ÷ opportunities (Total Conversion Rate) — goal 77%&nbsp;·&nbsp;<b>Avg Ticket:</b> revenue ÷ completed jobs — goal $912&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 90%</div>
   <footer>
     <div class="legend" id="legend">
       <div class="key"><div class="swatch g"></div>On Target</div>
@@ -285,8 +285,8 @@ const PHOTOS = {
   "Diego Ramos":     "photos/diego.jpg"
 };
 const TARGETS = {
-  service: { revenue: 52600, sales: 229400, close: 86, avgTicket: 1013, avgSale: 500, onTime: 100, leads: 20, zeroTicket: 6, tgl: 23 },
-  // Rod 2026-12-19: goals = best single month Jun–Nov 2026 + 10% (On Time capped at 100%)
+  service: { revenue: 47300, sales: 206500, close: 77, avgTicket: 912, avgSale: 500, onTime: 90, leads: 20, zeroTicket: 6, tgl: 21 },
+  // Rod 2026-12-19: best month Jun–Nov 2026 + 10%, then lowered 10%
   // zeroTicket unused while tilesAlt is parked; kept so the Cube set can be switched back on.
   // ALL dollar/count goals are MONTHLY; the feed shows month-to-date actuals against them.
   sales:   { sales:   250000, close: 50, avgSale: 8000, opps: 40, onTime: 80 },
@@ -297,7 +297,7 @@ const TARGETS = {
     // "Brandon Tibbott": { sales: 57700 }
   }
 };
-TARGETS.servicesales = { sales: 229400, avgSale: 7433, close: 91, onTime: 100 }; // Rod 2026-12-19: best month Jun–Nov + 10%
+TARGETS.servicesales = { sales: 206500, avgSale: 6690, close: 82, onTime: 90 }; // Rod 2026-12-19: best month Jun–Nov + 10%, then lowered 10%
 // Service · Sales slide: sold ≥ $150K/mo, avg sale ≥ $5K, close ≥ 50%, on-time ≥ 80%
 const CYCLE_SECONDS = 15;
 /* MONTHLY WINNERS slide: #1 of each month per division, from /api/winners.
@@ -312,8 +312,8 @@ const WINNER_COLUMNS  = [
 ];
 /* Fine print shown under each board — edit freely */
 const FINE_PRINT = {
-  service:      "<b>Total Revenue:</b> completed job revenue incl. adjustments — goal $52.6K/mo&nbsp;·&nbsp;<b>Sales:</b> total $ sold on your jobs — goal $229.4K/mo&nbsp;·&nbsp;<b>Close:</b> converted jobs ÷ opportunities (Total Conversion Rate) — goal 86%&nbsp;·&nbsp;<b>Avg Ticket:</b> revenue ÷ completed jobs — goal $1,013&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 100%&nbsp;·&nbsp;<b>TGL:</b> leads you set for someone else to sell (jetting, descaling, sewer) — goal 23/mo",
-  servicesales: "<b>Total Sold:</b> total $ sold — goal $229.4K/mo &nbsp;·&nbsp; <b>Avg Sale:</b> sold $ ÷ closed estimates — goal $7,433 &nbsp;·&nbsp; <b>Close:</b> closed estimates ÷ opportunities (Close Rate) — goal 91% &nbsp;·&nbsp; <b>On Time:</b> arrivals within promised window — goal 100%",
+  service:      "<b>Total Revenue:</b> completed job revenue incl. adjustments — goal $47.3K/mo&nbsp;·&nbsp;<b>Sales:</b> total $ sold on your jobs — goal $206.5K/mo&nbsp;·&nbsp;<b>Close:</b> converted jobs ÷ opportunities (Total Conversion Rate) — goal 77%&nbsp;·&nbsp;<b>Avg Ticket:</b> revenue ÷ completed jobs — goal $912&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 90%&nbsp;·&nbsp;<b>TGL:</b> leads you set for someone else to sell (jetting, descaling, sewer) — goal 21/mo",
+  servicesales: "<b>Total Sold:</b> total $ sold — goal $206.5K/mo &nbsp;·&nbsp; <b>Avg Sale:</b> sold $ ÷ closed estimates — goal $6,690 &nbsp;·&nbsp; <b>Close:</b> closed estimates ÷ opportunities (Close Rate) — goal 82% &nbsp;·&nbsp; <b>On Time:</b> arrivals within promised window — goal 90%",
   install:      "<b>Install Revenue:</b> completed install revenue — goal $100K/mo&nbsp;·&nbsp;<b>Efficiency:</b> sold hours ÷ actual hours, capped at 100% (gray = no hours data) — goal 80%&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 80%&nbsp;·&nbsp;<b>TGL:</b> leads you set for someone else to sell — no goal yet",
   winners:      "<b>Monthly Winners:</b> the #1 tech on each board for the month &nbsp;·&nbsp; <b>Service:</b> completed revenue incl. adjustments &nbsp;·&nbsp; <b>Sales:</b> total $ sold &nbsp;·&nbsp; <b>Install:</b> completed install revenue &nbsp;·&nbsp; the current month shows who is leading so far",
   sales:        "<b>Total Sold:</b> total $ sold — goal $250K/mo &nbsp;·&nbsp; <b>Close:</b> closed ÷ opportunities — goal 50% &nbsp;·&nbsp; <b>Avg Sale:</b> sold $ ÷ closed — goal $8,000 &nbsp;·&nbsp; <b>On Time:</b> goal 80%"
