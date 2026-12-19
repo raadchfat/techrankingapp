@@ -291,7 +291,7 @@ const TARGETS = {
   // zeroTicket unused while tilesAlt is parked; kept so the Cube set can be switched back on.
   // ALL dollar/count goals are MONTHLY; the feed shows month-to-date actuals against them.
   sales:   { sales:   250000, close: 50, avgSale: 8000, opps: 40, onTime: 80 },
-  install: { revenue: 100000, eff: 80, onTime: 80, callbacks: 1, hoursPerJob: 8, jobs: 10, avgInstall: 5000 },
+  install: { revenue: 100000, eff: 80, onTime: 80, tgl: 5, callbacks: 1, hoursPerJob: 8, jobs: 10, avgInstall: 5000 },
   // callbacks/hoursPerJob/jobs/avgInstall unused while tilesAlt is parked.
   techs: {
     // per-tech weekly overrides, e.g.
@@ -315,7 +315,7 @@ const WINNER_COLUMNS  = [
 const FINE_PRINT = {
   service:      "<b>Total Revenue:</b> completed job revenue incl. adjustments — goal $47.3K/mo&nbsp;·&nbsp;<b>Sales:</b> total $ sold on your jobs — goal $206.5K/mo&nbsp;·&nbsp;<b>Close:</b> converted jobs ÷ opportunities (Total Conversion Rate) — goal 77%&nbsp;·&nbsp;<b>Avg Ticket:</b> revenue ÷ completed jobs — goal $912&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 90%&nbsp;·&nbsp;<b>TGL:</b> leads you set for someone else to sell (jetting, descaling, sewer) — goal 21/mo",
   servicesales: "<b>Total Sold:</b> total $ sold — goal $206.5K/mo &nbsp;·&nbsp; <b>Avg Sale:</b> sold $ ÷ closed estimates — goal $6,690 &nbsp;·&nbsp; <b>Close:</b> closed estimates ÷ opportunities (Close Rate) — goal 82% &nbsp;·&nbsp; <b>On Time:</b> arrivals within promised window — goal 90%",
-  install:      "<b>Install Revenue:</b> completed install revenue — goal $100K/mo&nbsp;·&nbsp;<b>Efficiency:</b> sold hours ÷ actual hours, capped at 100% (gray = no hours data) — goal 80%&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 80%&nbsp;·&nbsp;<b>TGL:</b> leads you set for someone else to sell — no goal yet",
+  install:      "<b>Install Revenue:</b> completed install revenue — goal $100K/mo&nbsp;·&nbsp;<b>Efficiency:</b> sold hours ÷ actual hours, capped at 100% (gray = no hours data) — goal 80%&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 80%&nbsp;·&nbsp;<b>TGL:</b> leads you set for someone else to sell — goal 5/mo",
   winners:      "<b>Monthly Winners:</b> the #1 tech on each board for the month &nbsp;·&nbsp; <b>Service:</b> completed revenue incl. adjustments &nbsp;·&nbsp; <b>Sales:</b> total $ sold &nbsp;·&nbsp; <b>Install:</b> completed install revenue &nbsp;·&nbsp; the current month shows who is leading so far",
   sales:        "<b>Total Sold:</b> total $ sold — goal $250K/mo &nbsp;·&nbsp; <b>Close:</b> closed ÷ opportunities — goal 50% &nbsp;·&nbsp; <b>Avg Sale:</b> sold $ ÷ closed — goal $8,000 &nbsp;·&nbsp; <b>On Time:</b> goal 80%"
 };
@@ -463,7 +463,7 @@ const METRICS = {
       t.onTime != null
         ? { label:"On Time", val:Math.round(t.onTime) + "%", good: t.onTime >= targetFor(t,"install","onTime") }
         : { label:"On Time", val:"—", na:true },
-      (t.tgl||0) > 0 ? { label:"TGL", val:t.tgl, good:true } : { label:"TGL", val:0, na:true }
+      { label:"TGL", val:(t.tgl||0), good:(t.tgl||0) >= targetFor(t,"install","tgl") }
     ])
   }
 };
