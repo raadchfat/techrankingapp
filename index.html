@@ -92,6 +92,8 @@
   .tile.v2t.bad{background:var(--fill-r)}
   .tile.v2t.bad .t-label{color:var(--ink-r)}
   .tile.v2t.na .t-val{color:var(--ink-n)}
+  .tile.v2t.wide{grid-column:span 2}
+  .tile.v2t .tg{font-size:.7em;font-weight:700;opacity:.6}
   .card.v2 .v2strip{border-radius:.7vh;background:var(--fill-n);padding:.5vh .3vw;text-align:center;margin-top:.35vh}
   .card.v2 .v2strip .s-val{font-weight:800;font-size:1.7vh;color:var(--ink);line-height:1.1}
   .card.v2 .v2strip .s-label{font-size:1.05vh;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-n);line-height:1.1}
@@ -280,7 +282,7 @@ const PHOTOS = {
   "Diego Ramos":     "photos/diego.jpg"
 };
 const TARGETS = {
-  service: { revenue: 40000, sales: 100000, close: 70, avgTicket: 400, avgSale: 500, onTime: 80, leads: 20, zeroTicket: 6 },
+  service: { revenue: 40000, sales: 100000, close: 70, avgTicket: 400, avgSale: 500, onTime: 80, leads: 20, zeroTicket: 6, tgl: 40 },
   // zeroTicket unused while tilesAlt is parked; kept so the Cube set can be switched back on.
   // ALL dollar/count goals are MONTHLY; the feed shows month-to-date actuals against them.
   sales:   { sales:   250000, close: 50, avgSale: 8000, opps: 40, onTime: 80 },
@@ -306,9 +308,9 @@ const WINNER_COLUMNS  = [
 ];
 /* Fine print shown under each board — edit freely */
 const FINE_PRINT = {
-  service:      "<b>Total Revenue:</b> completed job revenue incl. adjustments — goal $40K/mo&nbsp;·&nbsp;<b>Sales:</b> total $ sold on your jobs — goal $100K/mo&nbsp;·&nbsp;<b>Close:</b> converted jobs ÷ opportunities (Total Conversion Rate) — goal 70%&nbsp;·&nbsp;<b>Avg Ticket:</b> revenue ÷ completed jobs — goal $400&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 80%",
+  service:      "<b>Total Revenue:</b> completed job revenue incl. adjustments — goal $40K/mo&nbsp;·&nbsp;<b>Sales:</b> total $ sold on your jobs — goal $100K/mo&nbsp;·&nbsp;<b>Close:</b> converted jobs ÷ opportunities (Total Conversion Rate) — goal 70%&nbsp;·&nbsp;<b>Avg Ticket:</b> revenue ÷ completed jobs — goal $400&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 80%&nbsp;·&nbsp;<b>TGL:</b> leads you set for someone else to sell (jetting, descaling, sewer) — goal 2 a day, 40/mo",
   servicesales: "<b>Total Sold:</b> total $ sold — goal $150K/mo &nbsp;·&nbsp; <b>Avg Sale:</b> sold $ ÷ closed estimates — goal $5,000 &nbsp;·&nbsp; <b>Close:</b> closed estimates ÷ opportunities (Close Rate) — goal 50% &nbsp;·&nbsp; <b>On Time:</b> arrivals within promised window — goal 80%",
-  install:      "<b>Install Revenue:</b> completed install revenue — goal $100K/mo&nbsp;·&nbsp;<b>Efficiency:</b> sold hours ÷ actual hours, capped at 100% (gray = no hours data) — goal 80%&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 80%",
+  install:      "<b>Install Revenue:</b> completed install revenue — goal $100K/mo&nbsp;·&nbsp;<b>Efficiency:</b> sold hours ÷ actual hours, capped at 100% (gray = no hours data) — goal 80%&nbsp;·&nbsp;<b>On Time:</b> arrivals within promised window — goal 80%&nbsp;·&nbsp;<b>TGL:</b> leads you set for someone else to sell — no goal yet",
   winners:      "<b>Monthly Winners:</b> the #1 tech on each board for the month &nbsp;·&nbsp; <b>Service:</b> completed revenue incl. adjustments &nbsp;·&nbsp; <b>Sales:</b> total $ sold &nbsp;·&nbsp; <b>Install:</b> completed install revenue &nbsp;·&nbsp; the current month shows who is leading so far",
   sales:        "<b>Total Sold:</b> total $ sold — goal $250K/mo &nbsp;·&nbsp; <b>Close:</b> closed ÷ opportunities — goal 50% &nbsp;·&nbsp; <b>Avg Sale:</b> sold $ ÷ closed — goal $8,000 &nbsp;·&nbsp; <b>On Time:</b> goal 80%"
 };
@@ -373,7 +375,8 @@ const METRICS = {
       { label:"Avg Ticket", val:kFmt(t.avgTicket),      good: t.avgTicket >= targetFor(t,"service","avgTicket") },
       t.onTime != null
         ? { label:"On Time", val:Math.round(t.onTime) + "%", good: t.onTime >= targetFor(t,"service","onTime") }
-        : { label:"Leads",   val:t.leads,               good: t.leads >= targetFor(t,"service","leads") }
+        : { label:"Leads",   val:t.leads,               good: t.leads >= targetFor(t,"service","leads") },
+      { label:"TGL", val:(t.tgl||0) + ' <span class="tg">/ ' + targetFor(t,"service","tgl") + '</span>', good:(t.tgl||0) >= targetFor(t,"service","tgl"), wide:true }
     ]),
     /* PARKED — the 6-tile Cube-style set. Rename tilesAlt -> tiles to switch back. */
     tilesAlt: t => ([
@@ -443,7 +446,8 @@ const METRICS = {
         : { label:"Efficiency", val:"—", na:true },
       t.onTime != null
         ? { label:"On Time", val:Math.round(t.onTime) + "%", good: t.onTime >= targetFor(t,"install","onTime") }
-        : { label:"On Time", val:"—", na:true }
+        : { label:"On Time", val:"—", na:true },
+      (t.tgl||0) > 0 ? { label:"TGL", val:t.tgl, good:true } : { label:"TGL", val:0, na:true }
     ])
   }
 };
@@ -521,7 +525,7 @@ function cardHTMLV2(t, rank, div, isFeat){
   const tileGrid =
     '<div class="v2tiles' + (tiles.length === 2 || tiles.length === 4 ? " c2" : "") + '">' +
       tiles.map(x =>
-        '<div class="tile v2t ' + (x.na ? "na" : x.neutral ? "" : x.good ? "good" : "bad") + '">' +
+        '<div class="tile v2t ' + (x.na ? "na" : x.neutral ? "" : x.good ? "good" : "bad") + (x.wide ? " wide" : "") + '">' +
         '<div class="t-val">' + x.val + '</div>' +
         '<div class="t-label">' + x.label + '</div></div>'
       ).join("") +
@@ -779,6 +783,7 @@ function adaptApiFeed(payload){
         closeRate:   pct(t.conversionRate),   // Total Conversion Rate
         estClose:    pct(t.closeRate),        // Close Rate (estimates)
         leads:       t.leadGenOpportunity,
+        tgl:         t.leadsSet || 0,   // TGLs set (ST 'Leads Set')
         avgTicket:   t.jobAverage,
         avgSale:     t.avgSale,
         onTime:      pct(t.onTimePct),
