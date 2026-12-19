@@ -93,6 +93,9 @@
   .tile.v2t.bad .t-label{color:var(--ink-r)}
   .tile.v2t.na .t-val{color:var(--ink-n)}
   .tile.v2t.wide{grid-column:span 2}
+  .tile .t-goal{font-size:.95vh;font-weight:600;opacity:.65;line-height:1.1;margin-top:.1vh;text-transform:none;letter-spacing:0}
+  .card.featured.v2 .tile .t-goal{font-size:1.15vh}
+  .v2bar .bg{font-weight:600;opacity:.7}
   .tile.v2t .tg{font-size:.7em;font-weight:700;opacity:.6}
   .card.v2 .v2strip{border-radius:.7vh;background:var(--fill-n);padding:.5vh .3vw;text-align:center;margin-top:.35vh}
   .card.v2 .v2strip .s-val{font-weight:800;font-size:1.7vh;color:var(--ink);line-height:1.1}
@@ -365,6 +368,17 @@ function targetFor(t, div, key){
   if(key === "revenue" && t.dailyGoal > 0) return t.dailyGoal * 30; // ST Daily Goal fallback, monthly
   return 0;
 }
+/* Goal shown as fine print under each KPI tile (Rod 2026-12-19): tile label -> [target key, format] */
+const PCT = v => Math.round(v) + "%";
+const GOAL_KEYS = {
+  "Sales":["sales",kFmt], "Close":["close",PCT], "Avg Ticket":["avgTicket",kFmt], "On Time":["onTime",PCT],
+  "Leads":["leads",String], "TGL":["tgl",String], "Avg Sale":["avgSale",kFmt], "Opps":["opps",String], "Efficiency":["eff",PCT]
+};
+function goalLine(t, div, label){
+  const g = GOAL_KEYS[label]; if(!g) return "";
+  const v = targetFor(t, div, g[0]); if(!(v > 0)) return "";
+  return '<div class="t-goal">goal ' + g[1](v) + '</div>';
+}
 /* metric layout per division */
 const METRICS = {
   service: {
@@ -377,7 +391,7 @@ const METRICS = {
       t.onTime != null
         ? { label:"On Time", val:Math.round(t.onTime) + "%", good: t.onTime >= targetFor(t,"service","onTime") }
         : { label:"Leads",   val:t.leads,               good: t.leads >= targetFor(t,"service","leads") },
-      { label:"TGL", val:(t.tgl||0) + ' <span class="tg">/ ' + targetFor(t,"service","tgl") + '</span>', good:(t.tgl||0) >= targetFor(t,"service","tgl"), wide:true }
+      { label:"TGL", val:(t.tgl||0), good:(t.tgl||0) >= targetFor(t,"service","tgl"), wide:true }
     ]),
     /* PARKED — the 6-tile Cube-style set. Rename tilesAlt -> tiles to switch back. */
     tilesAlt: t => ([
@@ -495,7 +509,7 @@ function cardHTML(t, rank, div){
       tiles.map(x =>
         '<div class="tile ' + (x.na ? "na" : x.good ? "good" : "bad") + '">' +
         '<div class="t-label">' + x.label + '</div>' +
-        '<div class="t-val">' + x.val + '</div></div>'
+        '<div class="t-val">' + x.val + '</div>' + goalLine(t, div, x.label) + '</div>'
       ).join("") +
     '</div>'
   );
@@ -520,7 +534,7 @@ function cardHTMLV2(t, rank, div, isFeat){
   const bar =
     '<div class="v2bar ' + (bigGood ? "good" : "bad") + '">' +
       '<span class="bv">' + M.big.fmt(bigVal) + '</span>' +
-      '<span class="bl">' + M.big.label + '</span>' +
+      '<span class="bl">' + M.big.label + (bigTgt > 0 ? '<span class="bg"> · goal ' + M.big.fmt(bigTgt) + '</span>' : '') + '</span>' +
     '</div>';
   /* 3 or 6 tiles -> 3 across; 2 or 4 tiles -> 2 across, so no orphan row */
   const tileGrid =
@@ -528,7 +542,7 @@ function cardHTMLV2(t, rank, div, isFeat){
       tiles.map(x =>
         '<div class="tile v2t ' + (x.na ? "na" : x.neutral ? "" : x.good ? "good" : "bad") + (x.wide ? " wide" : "") + '">' +
         '<div class="t-val">' + x.val + '</div>' +
-        '<div class="t-label">' + x.label + '</div></div>'
+        '<div class="t-label">' + x.label + '</div>' + goalLine(t, div, x.label) + '</div>'
       ).join("") +
     '</div>';
   const st = M.strip ? M.strip(t) : null;
